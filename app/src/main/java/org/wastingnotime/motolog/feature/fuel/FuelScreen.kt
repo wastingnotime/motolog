@@ -7,6 +7,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -27,12 +28,13 @@ import org.wastingnotime.motolog.domain.fuel.*
 import org.wastingnotime.motolog.domain.model.*
 import java.time.Instant
 import java.util.UUID
+import org.wastingnotime.motolog.feature.common.rememberRiderPreferences
 import org.wastingnotime.motolog.feature.common.ObservationInput
 import org.wastingnotime.motolog.feature.common.observationText
 import org.wastingnotime.motolog.domain.ride.observationAt
 
 @Composable
-fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String = "home", quick: Boolean = false, back: () -> Unit) {
+fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String = "home", quick: Boolean = false, onSaved: (() -> Unit)? = null, back: () -> Unit) {
     var saved by remember { mutableStateOf<WriteBatch?>(null) }
     var screen by rememberSaveable { mutableStateOf(initialScreen) }
     var busy by remember { mutableStateOf(false) }
@@ -40,6 +42,7 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
     var reload by remember { mutableIntStateOf(0) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
+    val preferences = rememberRiderPreferences()
     LaunchedEffect(Unit) {
         while (true) { now = System.currentTimeMillis(); delay(1_000) }
     }
@@ -55,7 +58,7 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
                 withContext(Dispatchers.IO) { command() }
                 saved = withContext(Dispatchers.IO) { repository.snapshot() }
                 now = System.currentTimeMillis()
-                if (quick) back() else screen = "home"
+                if (quick) (onSaved ?: back)() else screen = "home"
             } catch (e: Exception) {
                 error = if (e is IllegalArgumentException) e.message ?: "Review entered values."
                     else "Could not confirm save. Retry the same entry; its operation ID prevents duplicate records."
@@ -67,14 +70,14 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(8.dp))
-                Text("Fuel and owner odometer", style = MaterialTheme.typography.headlineSmall)
+                Text(if (quick) "Quick refuel" else "Fuel and owner odometer", style = MaterialTheme.typography.headlineSmall)
                 TextButton(enabled = !busy, onClick = {
                     if (quick || screen == "home") back() else { screen = "home"; error = null }
                 }) { Text(if (quick || screen == "home") "Back to dashboard" else "Back to fuel") }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("fuel-error")) }
                 if (saved == null) Text("Opening local records…")
                 else when (screen) {
-                    "refuel" -> EntryForm(true, busy) { id, mode, total, quantity, km, observed ->
+                    "refuel" -> EntryForm(true, busy, preferences.fuelMode, !quick, saved!!.readings.filter { it.bikeId == bikeId && it.certainty == Certainty.CONFIRMED }.maxByOrNull { it.observed!!.epochMillis }?.kilometers, quickReview = quick) { id, mode, total, quantity, km, observed ->
                         save { repository.refuel(RefuelCommand(id, bikeId, mode, total, quantity, km, observed), System.currentTimeMillis()) }
                     }
                     "reading" -> EntryForm(false, busy) { id, _, _, _, km, observed ->
@@ -116,9 +119,9 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
                         } ?: Text("Current owner reading: unavailable.")
                         Text("Use while safely stopped. GPS never supplies the motorcycle odometer.")
                         Button(enabled = !busy, onClick = { screen = "refuel"; error = null },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("New refuel") }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("New refuel") }
                         OutlinedButton(enabled = !busy, onClick = { screen = "reading"; error = null },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Update odometer") }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Update odometer") }
                         TextButton(onClick = { screen = "history" }) { Text("Refuel history") }
                         TextButton(onClick = { reload++ }) { Text("Reload fuel records") }
                     }
@@ -132,22 +135,25 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
 
 @Composable
 private fun Field(label: String, value: String, busy: Boolean, done: () -> Unit, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val last = label.contains("odometer")
     OutlinedTextField(value, change, enabled = !busy, label = { Text(label) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (label.contains("odometer")) KeyboardType.Number else KeyboardType.Decimal,
-            imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { done() }),
+            imeAction = if (last) ImeAction.Done else ImeAction.Next),
+        keyboardActions = KeyboardActions(onDone = { done() }, onNext = { focus.moveFocus(FocusDirection.Next) }),
+        textStyle = MaterialTheme.typography.titleLarge,
         modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
-private fun EntryForm(refuel: Boolean, busy: Boolean,
+private fun EntryForm(refuel: Boolean, busy: Boolean, defaultMode: FuelMode = FuelMode.UNIT_PRICE, allowModeChange: Boolean = true, previousKm: Long? = null, quickReview: Boolean = false,
     save: (String, FuelMode, String, String, String, Observation) -> Unit) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val reviewFocus = remember { FocusRequester() }
     val done = { keyboard?.hide(); reviewFocus.requestFocus(); Unit }
     val id = rememberSaveable { UUID.randomUUID().toString() }
-    var modeName by rememberSaveable { mutableStateOf(FuelMode.LITERS.name) }
+    var modeName by rememberSaveable { mutableStateOf(defaultMode.name) }
     val mode = FuelMode.valueOf(modeName)
     var total by rememberSaveable { mutableStateOf("") }
     var quantity by rememberSaveable { mutableStateOf("") }
@@ -158,40 +164,47 @@ private fun EntryForm(refuel: Boolean, busy: Boolean,
     var error by remember { mutableStateOf<String?>(null) }
     val inputs = listOf(modeName, total, quantity, km, selectedTime.toString())
     val isReviewed = reviewed == inputs
-    Text(if (refuel) "New refuel" else "Update odometer", style = MaterialTheme.typography.titleLarge)
-    if (refuel) {
-        Text("Entry mode: ${if (mode == FuelMode.LITERS) "Liters + total paid" else "Total paid + price per liter"}")
-        OutlinedButton(enabled = !busy, onClick = {
-            modeName = if (mode == FuelMode.LITERS) FuelMode.UNIT_PRICE.name else FuelMode.LITERS.name
-            quantity = ""; reviewed = null; error = null
-        }) { Text(if (mode == FuelMode.LITERS) "Enter price per liter instead" else "Enter liters instead") }
-        Field("Total paid BRL", total, busy, done) { total = it }
-        Field(if (mode == FuelMode.LITERS) "Liters" else "Price per liter BRL/L", quantity, busy, done) { quantity = it }
+    if (!isReviewed || !quickReview) {
+        Text(if (refuel) "New refuel" else "Update odometer", style = MaterialTheme.typography.titleLarge)
+        if (refuel) {
+            if (allowModeChange) Text("Entry mode: ${if (mode == FuelMode.LITERS) "Liters + total paid" else "Total paid + price per liter"}")
+            if (allowModeChange) OutlinedButton(enabled = !busy, onClick = {
+                modeName = if (mode == FuelMode.LITERS) FuelMode.UNIT_PRICE.name else FuelMode.LITERS.name
+                quantity = ""; reviewed = null; error = null
+            }) { Text(if (mode == FuelMode.LITERS) "Enter price per liter instead" else "Enter liters instead") }
+            Field("Total paid BRL", total, busy, done) { total = it }
+            Field(if (mode == FuelMode.LITERS) "Liters" else "Price per liter BRL/L", quantity, busy, done) { quantity = it }
+        }
+        Field("Recorded owner odometer km", km, busy, done) { km = it }
+        previousKm?.let { Text("Previous recorded odometer: $it km", style = MaterialTheme.typography.bodyMedium) }
+        Text("Read the odometer from your motorcycle display.")
+        ObservationInput(selectedTime, !busy) { selectedTime = it; reviewed = null }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("fuel-input-error")) }
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).focusRequester(reviewFocus).focusProperties { canFocus = true }, onClick = {
+            try {
+                OwnerObservation.kilometers(km)
+                val observed = selectedTime ?: System.currentTimeMillis()
+                OwnerObservation.validate(observationAt(observed), System.currentTimeMillis())
+                reviewedTime = observed
+                if (refuel) FuelValues.parse(mode, total, quantity)
+                focus.clearFocus(); keyboard?.hide()
+                reviewed = inputs; error = null
+            } catch (e: IllegalArgumentException) { reviewed = null; error = e.message }
+        }) { Text(if (refuel) "Review refuel" else "Review owner reading") }
     }
-    Field("Recorded owner odometer km", km, busy, done) { km = it }
-    Text("Read the odometer from your motorcycle display.")
-    ObservationInput(selectedTime, !busy) { selectedTime = it; reviewed = null }
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("fuel-input-error")) }
-    Button(enabled = !busy, modifier = Modifier.focusRequester(reviewFocus).focusProperties { canFocus = true }, onClick = {
-        try {
-            OwnerObservation.kilometers(km)
-            val observed = selectedTime ?: System.currentTimeMillis()
-            OwnerObservation.validate(observationAt(observed), System.currentTimeMillis())
-            reviewedTime = observed
-            if (refuel) FuelValues.parse(mode, total, quantity)
-            focus.clearFocus(); keyboard?.hide()
-            reviewed = inputs; error = null
-        } catch (e: IllegalArgumentException) { reviewed = null; error = e.message }
-    }) { Text(if (refuel) "Review refuel" else "Review owner reading") }
     if (isReviewed) {
+        if (quickReview) Text("Check refuel", style = MaterialTheme.typography.headlineSmall)
         if (refuel) {
             val values = FuelValues.parse(mode, total, quantity)
-            Text("Total paid: BRL ${values.totalDisplay}\nLiters: ${values.litersDisplay} L\nPrice per liter: BRL ${values.unitPriceDisplay}/L", modifier = Modifier.testTag("fuel-review"))
+            Card(Modifier.fillMaxWidth()) {
+                Text("Total paid: BRL ${values.totalDisplay}\nLiters: ${values.litersDisplay} L\nPrice per liter: BRL ${values.unitPriceDisplay}/L", modifier = Modifier.padding(16.dp).testTag("fuel-review"), style = MaterialTheme.typography.titleLarge)
+            }
             Text("Check the motorcycle reading and amounts before saving.")
         }
         Text("Owner odometer: $km km\nObserved: ${observationText(observationAt(requireNotNull(reviewedTime)))}")
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp), onClick = {
             save(id, mode, total, quantity, km, observationAt(requireNotNull(reviewedTime)))
         }) { Text(if (refuel) "Save refuel" else "Save owner reading") }
+        if (quickReview) OutlinedButton(enabled = !busy, onClick = { reviewed = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Edit refuel") }
     }
 }

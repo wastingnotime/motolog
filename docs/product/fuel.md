@@ -7,6 +7,10 @@ There is no GPS-derived motorcycle odometer.
 
 ## Entry and decimal facts
 
+New refuel entries default to **Total paid → Price per liter → Odometer →
+Review → Save**, including quick refuel. Settings persist the preferred entry mode;
+quick refuel omits mode switching. The parked fuel form retains both modes.
+
 Both modes save the same immutable `FuelEvent`, linked atomically to a new
 confirmed `OWNER` odometer observation:
 
@@ -17,7 +21,7 @@ confirmed `OWNER` odometer observation:
 
 The existing schema stores the normalized exact operands and mode. Changing
 mode clears its quantity and requires review. Every form edit invalidates the
-reviewed values until reviewed again. Numeric-field Done hides the keyboard and
+reviewed values until reviewed again. Numeric fields advance with Next; odometer Done hides the keyboard and
 moves focus to the existing Review button; it never invokes Review or saves.
 The read-only history distinguishes total
 paid from price per liter, shows the recorded motorcycle odometer and observation,

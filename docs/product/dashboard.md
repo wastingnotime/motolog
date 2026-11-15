@@ -2,25 +2,38 @@
 
 The registered motorcycle opens on the offline dashboard. Large labeled Start,
 Stop and Quick refuel controls are for use only while safely stopped. Recording,
-GPS-gap and interrupted states use committed ride state. Automatic mode defaults off; ride controls expose explicit Arm/Disarm and manual
-ownership takeover. Armed mode remains visible in parked flows and the notification;
-see the [automatic lifecycle](rides.md). Motion-based lockout
-is absent under the accepted V1 decision. Stop also stays available above parked
-screens and through the recording notification, independently of GPS fixes.
+GPS-gap and interrupted states use committed ride state. Dashboard Start/Stop
+and Quick refuel remain in a bottom action area while statistics scroll; management
+screens retain a visible recording status and Stop. Automatic tracking defaults
+off. The dashboard's 48 dp Auto off/Auto armed control opens Settings, where explicit
+Arm/Disarm controls explain monitoring, battery use and interruption re-arming.
+Arming is a live action, never a persisted opt-in that silently restarts GPS.
+See the [automatic lifecycle](rides.md). Motion-based lockout is absent under the
+accepted V1 decision. Stop stays available independently of GPS fixes.
 
 Normal-size text uses a compact two-column grid for the four core statistics.
 Enlarged text uses a single scrolling column with no fixed text heights. Quick
-actions retain 64 dp minimum targets and matching typography. System-bar icon
-appearance follows the actual app surface brightness.
+actions retain 64 dp minimum targets and matching typography. Distance displays one
+decimal place without changing stored precision. Unavailable values show a dash
+with an explanation. Measurement details expose reading age, source and coverage;
+a concise maintenance summary links to one Records and maintenance page.
 
-Quick refuel opens directly into the two existing fuel modes. Numeric fields expose
-a keyboard Done action that releases focus; the form reserves keyboard space so
-Review and Save can be scrolled into the visible area. Enter total paid,
-liters or unit price, and the motorcycle's owner odometer; review and save returns
-to the dashboard. Observed-now is the default, frozen at review so a retry uses the
-same observation and operation identity. Optional native date/time pickers support
-past observations without requiring a typed timestamp. Registration and standalone
-owner readings use the same friendly observation control. Entered operands,
+Settings persist device-local appearance (Follow system by default, Light, Dark)
+and preferred refuel entry (total paid and price per liter by default). Both color
+schemes use explicit contrasting foregrounds, and system-bar icons follow surface
+brightness. Following system respects Android's theme choice/schedule; it does not
+calculate sunrise or sunset.
+
+Quick refuel opens the preferred entry directly without a mode selector. Enter
+total paid, liters or unit price, and the motorcycle's owner odometer. Numeric
+fields use large text and Next/Next/Done keyboard actions; Done releases focus to
+Review without reviewing or saving. Review and Save are full-width 64 dp controls,
+scrollable above the keyboard. The previous owner reading is reference text only.
+Quick review replaces the inputs with a compact summary and Save/Edit controls;
+editing retains the entered values and requires review again. Saving returns to
+the dashboard with confirmation. Observed-now is the default,
+frozen at review so a retry uses the same observation and operation identity.
+Optional native date/time pickers support past observations. Entered operands,
 chronological validation and atomic event/reading commits retain the fuel rules.
 
 Today's GPS distance and average use persisted local-day distance and eligible

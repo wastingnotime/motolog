@@ -30,6 +30,7 @@ bootstrap first. Task readiness still requires its producers and scoped decision
 | Ride identity and day | Accepted by owner | One persisted active ride; midnight splits daily totals, not the ride, using device-local days. |
 | Average speed | Accepted by owner | Include stopped time in eligible tracking time. |
 | Speed-change event | Accepted by owner | 5 km/h compared with the last recorded speed. |
+| Stopped-use UX | Accepted by owner, 2026-11-15 | Simplify the dashboard and quick refuel; configure automatic tracking and saved input/display preferences in Settings. Default refuel order is total paid, price per liter, odometer, review, save. Support light/dark appearance. Follow system and the precise layout are implementation defaults; see [dashboard behavior](dashboard.md). |
 | Automatic detection | Accepted by owner | Sustained movement starts a ride; five minutes idle stops an automatic ride. Exact rules below are implementation defaults. |
 | Personal setup | Accepted direction | Collect current odometer/date and qualifying prior services locally; unknown anchors are allowed. No invented personal seeds. |
 | Stack, Android pins and quality constants | Implementation default | One app module, Kotlin/Compose, Room; Android 8.0/API 26 minimum; exact SDK/toolchain pins, matrix and tracking defaults below and in the execution plan. These are not explicitly owner-selected libraries or versions. |

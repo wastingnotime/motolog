@@ -24,7 +24,7 @@ import java.util.Locale
 import java.util.UUID
 
 @Composable
-fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, back: () -> Unit) {
+fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, configurationOnly: Boolean = false, trackingSettings: (() -> Unit)? = null, back: () -> Unit) {
     val context = LocalContext.current
     var view by remember { mutableStateOf<RideRepository.View?>(null) }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -73,40 +73,52 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, ba
                     Text("Ride controls", style = MaterialTheme.typography.headlineSmall)
                     Text("Use controls only while safely stopped.")
                 }
-                Text(if (armed) "Automatic mode: armed · visible location service" else "Automatic mode: off", style = MaterialTheme.typography.bodySmall)
-                if (embedded && !armed) Text("Optional movement detection uses GPS and battery while armed.", style = MaterialTheme.typography.bodySmall)
-                if (!embedded) Text("Opt in while stopped: movement ≥6 km/h for 15 seconds starts a ride; five minutes ≤3 km/h ends automatic rides. GPS gaps reset detection. Monitoring uses battery and ends on interruption; re-arm explicitly. No battery exemption required.")
-                if (armed) OutlinedButton(onClick = {
-                    context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.DISARM))
-                }) { Text("Disarm automatic mode") }
-                else OutlinedButton(onClick = { start(auto = true) }, enabled = view != null && view?.active?.state != RideState.INTERRUPTED) { Text("Arm automatic mode") }
+                if (!embedded || configurationOnly) {
+                    Text(if (armed) "Automatic tracking: armed" else "Automatic tracking: off", style = MaterialTheme.typography.titleMedium)
+                    Text("Movement starts recording automatically; five minutes idle ends an automatic ride. Monitoring uses GPS and battery. Re-arm explicitly after interruption. Manual Stop also disarms monitoring.")
+                    if (armed) OutlinedButton(onClick = {
+                        context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.DISARM))
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Disarm automatic mode") }
+                    else OutlinedButton(onClick = { start(auto = true) }, enabled = view != null && view?.active?.state != RideState.INTERRUPTED,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Arm automatic mode") }
+                }
                 val active = view?.active
-                Text(when (active?.state) {
-                    RideState.ACTIVE -> if (view?.cursor?.gap != null) "Recording · GPS gap / waiting for usable fix" else "Recording · GPS estimate"
-                    RideState.INTERRUPTED -> "Interrupted · saved ride needs recovery"
-                    else -> "Not recording"
-                }, modifier = Modifier.testTag("ride-state"), style = MaterialTheme.typography.titleLarge)
+                if (!configurationOnly) {
+                    val stateLabel = when (active?.state) {
+                        RideState.ACTIVE -> if (view?.cursor?.gap != null) "Recording · waiting for GPS" else if (active.ownership == org.wastingnotime.motolog.domain.model.RideOwnership.AUTOMATIC) "Recording automatically" else "Recording"
+                        RideState.INTERRUPTED -> "Interrupted · recovery needed"
+                        else -> if (view == null) "Loading ride status…" else "Not recording"
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(stateLabel, modifier = Modifier.weight(1f).testTag("ride-state"), style = MaterialTheme.typography.titleMedium)
+                        if (trackingSettings != null) TextButton(onClick = trackingSettings, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(if (armed) "Auto armed" else "Auto off")
+                        }
+                    }
+                }
                 if (!fine) Text("Precise location required to record GPS distance and speed.")
                 if (!notifications) Text("Notifications unavailable. Recording status and Stop remain here.")
                 if (!embedded || !fine || !notifications) TextButton(onClick = { permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) +
                     if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()) }) { Text("Review recording permissions") }
                 (localError ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (view == null) Text("Opening saved ride…")
-                else if (active == null) Button(onClick = { start() }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
-                else if (active.state == RideState.INTERRUPTED) {
-                    Text("No distance or time is added for the interruption. Resume uses the same ride, with a new GPS baseline. End uses the last persisted usable observation (or start if none).")
-                    Button(onClick = { start(active.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Resume same ride") }
-                    OutlinedButton(onClick = { runtime.execute { runtime.repository.stop(active.id, observationAt(System.currentTimeMillis()), true) } },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("End at last observation") }
-                } else {
-                    if (active.ownership == org.wastingnotime.motolog.domain.model.RideOwnership.AUTOMATIC)
-                        OutlinedButton(onClick = { start() }) { Text("Take manual ownership") }
-                    Button(onClick = {
-                    context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.STOP).putExtra("ride", active.id))
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Stop ride", style = MaterialTheme.typography.titleLarge) }
+                if (!configurationOnly) {
+                    if (view == null) Text("Opening saved ride…")
+                    else if (active == null) Button(onClick = { start() }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
+                    else if (active.state == RideState.INTERRUPTED) {
+                        Text("No distance or time is added for the interruption. Resume uses the same ride, with a new GPS baseline. End uses the last persisted usable observation (or start if none).")
+                        Button(onClick = { start(active.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Resume same ride") }
+                        OutlinedButton(onClick = { runtime.execute { runtime.repository.stop(active.id, observationAt(System.currentTimeMillis()), true) } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("End at last observation") }
+                    } else {
+                        if (active.ownership == org.wastingnotime.motolog.domain.model.RideOwnership.AUTOMATIC)
+                            OutlinedButton(onClick = { start() }) { Text("Take manual ownership") }
+                        Button(onClick = {
+                        context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.STOP).putExtra("ride", active.id))
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Stop ride", style = MaterialTheme.typography.titleLarge) }
+                    }
                 }
                 val saved = view
-                if (saved != null && !embedded) {
+                if (saved != null && !embedded && !configurationOnly) {
                     Text("Today · recorded local days", style = MaterialTheme.typography.titleLarge)
                     Text("GPS distance: ${if (saved.millis == 0L) "unavailable · no eligible pairs" else String.format(Locale.US, "%.3f km", saved.meters / 1000)}", modifier = Modifier.testTag("ride-distance"))
                     Text("Average speed: ${saved.averageKmh?.let { String.format(Locale.US, "%.1f km/h", it) } ?: "unavailable · no eligible time"}", modifier = Modifier.testTag("ride-average"))

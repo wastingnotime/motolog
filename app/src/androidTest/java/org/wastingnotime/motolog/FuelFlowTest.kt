@@ -18,11 +18,11 @@ class FuelFlowTest {
     private fun enter(label: String, text: String) {
         val field = compose.onNodeWithText(label)
         field.performScrollTo().performTextReplacement(text)
-        // Exercise the owner's Done action before scrolling to a different control.
-        // A focused field can otherwise reclaim the viewport during IME layout.
         field.performImeAction()
-        field.assertIsNotFocused()
-        compose.onNode(hasText("Review refuel") or hasText("Review owner reading")).assertIsFocused()
+        if (label.contains("odometer")) {
+            field.assertIsNotFocused()
+            compose.onNode(hasText("Review refuel") or hasText("Review owner reading")).assertIsFocused()
+        }
     }
     private fun waitFor(text: String) {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -51,8 +51,9 @@ class FuelFlowTest {
             waitFor("New refuel")
             compose.onNodeWithTag("fuel-distance").assertTextContains("unavailable", substring = true)
             click("New refuel")
+            click("Enter liters instead")
             enter("Total paid BRL", "100.001")
-            // Done moves focus only; even invalid input is reviewed only by a tap.
+            // The keyboard action moves focus only; even invalid input is reviewed only by a tap.
             compose.onNodeWithTag("fuel-input-error").assertDoesNotExist()
             compose.onNodeWithText("Save refuel").assertDoesNotExist()
             enter("Liters", "20.000")
@@ -68,6 +69,7 @@ class FuelFlowTest {
             waitFor("New refuel")
             assertEquals(1, repository.snapshot().fuels.size)
             click("New refuel")
+            click("Enter liters instead")
             enter("Total paid BRL", "100.00"); enter("Liters", "20")
             enter("Recorded owner odometer km", "110"); observation(5)
             click("Review refuel")

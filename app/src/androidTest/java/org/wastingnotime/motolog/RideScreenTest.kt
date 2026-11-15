@@ -33,7 +33,7 @@ class RideScreenTest {
         fun click(text: String) { compose.onNodeWithText(text).performScrollTo().performClick() }
         try {
             waitText("Start ride")
-            compose.onNodeWithText("Automatic mode: off").assertExists()
+            compose.onNodeWithText("Automatic tracking: off").assertExists()
             click("Arm automatic mode"); waitText("Disarm automatic mode")
             assertNotNull(repository.automatic()); assertNull(repository.status().first)
             click("Disarm automatic mode"); waitText("Arm automatic mode")
