@@ -35,6 +35,62 @@ class FuelFlowTest {
         click("Change observation time")
     }
 
+    @Test fun quickAmountsAndFullFormPreserveDraftAcrossRestoration() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        org.wastingnotime.motolog.feature.common.RiderPreferences(context).selectFuelMode(FuelMode.UNIT_PRICE)
+        val name = "quick-amounts-test.db"
+        context.deleteDatabase(name)
+        val db = MotoLogDatabase.open(context, name)
+        try {
+            val registration = RegistrationRepository(db)
+            val repository = FuelRepository(db)
+            registration.register("bike", null, false, null, System.currentTimeMillis())
+            val restore = StateRestorationTester(compose)
+            var returned = false
+            restore.setContent {
+                org.wastingnotime.motolog.feature.fuel.FuelScreen(repository, "bike", "refuel", quick = true, back = { returned = true })
+            }
+            waitFor("Full refuel form")
+            compose.onNodeWithText("Total paid BRL").assertDoesNotExist()
+            for (amount in listOf("10", "20", "30", "40", "50")) {
+                compose.onNodeWithTag("refuel-amount-$amount").assertIsNotSelected()
+            }
+            val price = compose.onNodeWithText("Price per liter BRL/L")
+            price.performScrollTo().performTextReplacement("6893")
+            price.assertTextContains("6.893")
+            price.performImeAction()
+            compose.onNodeWithText("Recorded owner odometer km").assertIsFocused()
+            enter("Recorded owner odometer km", "100")
+            click("Review refuel")
+            compose.onNodeWithText("Save refuel").assertDoesNotExist()
+            for (amount in listOf("10", "20", "30", "40", "50")) {
+                compose.onNodeWithTag("refuel-amount-$amount").performScrollTo().performClick().assertIsSelected()
+            }
+            click("Review refuel")
+            compose.onNodeWithTag("fuel-review").assertTextContains("Total paid: BRL 50.00", substring = true)
+            click("Edit refuel")
+            compose.onNodeWithTag("refuel-amount-50").assertIsSelected()
+            click("Full refuel form")
+            restore.emulateSavedInstanceStateRestore()
+            waitFor("Full refuel")
+            compose.onNodeWithTag("refuel-amount-50").assertDoesNotExist()
+            compose.onNodeWithText("Total paid BRL").assertTextContains("50")
+            compose.onNodeWithText("Price per liter BRL/L").assertTextContains("6.893")
+            compose.onNodeWithText("Recorded owner odometer km").assertTextContains("100")
+            compose.onNodeWithText("Enter liters instead").assertExists()
+            enter("Total paid BRL", "72.35")
+            click("Review refuel")
+            compose.onNodeWithTag("fuel-review").assertTextContains("Total paid: BRL 72.35", substring = true)
+            click("Save refuel")
+            compose.waitUntil(10_000) { returned }
+            val entry = repository.snapshot().fuels.single()
+            assertEquals("72.35", entry.totalBrl)
+            assertEquals(FuelMode.UNIT_PRICE, entry.mode)
+            assertEquals("6.893", entry.enteredQuantity)
+            assertEquals(100L, repository.snapshot().readings.single().kilometers)
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
     @Test fun bothFormsReviewRestorationOdometerAndReadOnlyHistory() {
         val context: Context = ApplicationProvider.getApplicationContext()
         val name = "fuel-flow-test.db"
@@ -75,7 +131,7 @@ class FuelFlowTest {
             click("Review refuel")
             click("Enter price per liter instead")
             compose.onNodeWithText("Save refuel").assertDoesNotExist()
-            enter("Price per liter BRL/L", "6.000")
+            enter("Price per liter BRL/L", "6000")
             click("Review refuel")
             try {
                 compose.onNodeWithTag("fuel-review").performScrollTo().assertTextContains("Liters: 16.667 L", substring = true)

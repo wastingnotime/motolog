@@ -11,6 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -58,7 +63,7 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                         catch (_: MilestoneReviewRequired) { maintenance.existing(bike.id, reading?.id, LocalDate.now(), now) }
                     }
                 }
-            } catch (_: Exception) { error = "Local records unavailable. Saved records are retained. Reopen to try again." }
+            } catch (_: Exception) { due = null; error = "Local records unavailable. Saved records are retained. Reopen to try again." }
             if (route != "dashboard") break
             delay(5_000)
         }
@@ -160,15 +165,14 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                                         } ?: Text("Current owner reading: unavailable", modifier = Modifier.testTag("dashboard-reading"))
                                         Text("GPS never supplies the motorcycle odometer.", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    val pending = due?.pending.orEmpty()
-                                    Text(if (due == null) "Maintenance status unavailable" else "${pending.size} pending targets · ${pending.count { work -> work.effective.status == DueStatus.DUE }} reached\n${due!!.rules.count { rule -> rule.evaluation.status in listOf(DueStatus.UNKNOWN, DueStatus.MANUAL_REVIEW) }} checklist items need evidence or manual review", modifier = Modifier.testTag("dashboard-pending"))
+                                    MaintenanceButton(maintenanceIndicator(due), dark) { route = "maintenance" }
                                     OutlinedButton(onClick = { route = "records" }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Records and maintenance") }
                                     Spacer(Modifier.height(24.dp))
                                 }
                             }
                             bike?.let {
                                 Surface(tonalElevation = 3.dp) {
-                                    Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         RideScreen(runtime, it.id, embedded = true, trackingSettings = { route = "settings" }, back = home)
                                         FilledTonalButton(onClick = { route = "quick-refuel" }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Quick refuel", style = MaterialTheme.typography.titleLarge) }
                                         Text("Use controls only while safely stopped.", style = MaterialTheme.typography.bodySmall)
@@ -208,7 +212,17 @@ private fun Metric(metric: DashboardMetric, modifier: Modifier) {
     Card(modifier.heightIn(min = 88.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(metric.label, style = MaterialTheme.typography.labelLarge)
-            Text(if (metric.value.startsWith("Unavailable")) "—" else metric.value, style = MaterialTheme.typography.headlineSmall,
+            val value = buildAnnotatedString {
+                if (metric.value.startsWith("Unavailable")) append("—")
+                else {
+                    append(metric.value.substringBeforeLast(" "))
+                    withStyle(SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium)) {
+                        append(" " + metric.value.substringAfterLast(" "))
+                    }
+                }
+            }
+            Text(value,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, fontWeight = FontWeight.Bold),
                 modifier = Modifier.testTag(metric.tag))
             if (metric.value.startsWith("Unavailable")) Text(metric.value.removePrefix("Unavailable · "), style = MaterialTheme.typography.bodyMedium)
         }
@@ -221,4 +235,25 @@ private fun fuelUnavailableLabel(reason: FuelUnavailable): String = when (reason
     FuelUnavailable.FUTURE -> "Check observation time"
     FuelUnavailable.REFUEL_READING -> "Refuel reading unavailable"
     FuelUnavailable.AMBIGUOUS_REFUEL, FuelUnavailable.INVALID_SEQUENCE -> "Readings need review"
+}
+
+@Composable
+private fun MaintenanceButton(status: MaintenanceIndicator, dark: Boolean, open: () -> Unit) {
+    val background = when (status) {
+        MaintenanceIndicator.DUE -> if (dark) Color(0xFF642B2B) else Color(0xFFFBE0DD)
+        MaintenanceIndicator.REVIEW -> if (dark) Color(0xFF53430F) else Color(0xFFFFEDB3)
+        MaintenanceIndicator.CURRENT -> if (dark) Color(0xFF244C41) else Color(0xFFD7EEEA)
+    }
+    val foreground = when (status) {
+        MaintenanceIndicator.DUE -> if (dark) Color(0xFFFFDAD6) else Color(0xFF751C19)
+        MaintenanceIndicator.REVIEW -> if (dark) Color(0xFFFFE69B) else Color(0xFF514000)
+        MaintenanceIndicator.CURRENT -> if (dark) Color(0xFFD4F8E9) else Color(0xFF102F30)
+    }
+    Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("dashboard-maintenance"),
+        colors = ButtonDefaults.buttonColors(containerColor = background, contentColor = foreground)) {
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            Text("Check maintenance", style = MaterialTheme.typography.titleMedium)
+            Text(status.label, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }

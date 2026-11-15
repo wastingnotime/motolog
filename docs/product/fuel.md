@@ -9,7 +9,12 @@ There is no GPS-derived motorcycle odometer.
 
 New refuel entries default to **Total paid → Price per liter → Odometer →
 Review → Save**, including quick refuel. Settings persist the preferred entry mode;
-quick refuel omits mode switching. The parked fuel form retains both modes.
+quick refuel omits mode switching and offers BRL 10, 20, 30, 40 and 50 as large
+amount buttons, with no amount selected initially. A **Full refuel form** link on
+the quick form enables arbitrary totals and both entry modes. Switching preserves
+entered amounts, quantity, odometer, observation and operation identity; changing
+entry mode still clears its quantity. Both paths use the same review/save rules.
+The parked fuel form also retains unrestricted totals and both modes.
 
 Both modes save the same immutable `FuelEvent`, linked atomically to a new
 confirmed `OWNER` odometer observation:
@@ -26,6 +31,12 @@ moves focus to the existing Review button; it never invokes Review or saves.
 The read-only history distinguishes total
 paid from price per liter, shows the recorded motorcycle odometer and observation,
 and exposes the exact normalized operands, mode, receipt timestamp and derivation.
+
+Price-per-liter entry uses a digits-only mask with three fractional places and
+an R$ prefix: typing `6893` displays `R$6.893`; `10123` displays `R$10.123`.
+The decimal point is automatic. Next moves directly to the odometer. The same
+mask is used by quick and full entry; total paid and liters retain their respective
+precision rules. Empty input remains empty and saving still requires review.
 
 No binary floating-point money is used. Total accepts at most two decimal places;
 liters and unit price accept at most three. Inputs must be positive and finite,

@@ -18,6 +18,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -70,7 +74,7 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(8.dp))
-                Text(if (quick) "Quick refuel" else "Fuel and owner odometer", style = MaterialTheme.typography.headlineSmall)
+                Text(if (quick) "Refuel" else "Fuel and owner odometer", style = MaterialTheme.typography.headlineSmall)
                 TextButton(enabled = !busy, onClick = {
                     if (quick || screen == "home") back() else { screen = "home"; error = null }
                 }) { Text(if (quick || screen == "home") "Back to dashboard" else "Back to fuel") }
@@ -156,6 +160,8 @@ private fun EntryForm(refuel: Boolean, busy: Boolean, defaultMode: FuelMode = Fu
     var modeName by rememberSaveable { mutableStateOf(defaultMode.name) }
     val mode = FuelMode.valueOf(modeName)
     var total by rememberSaveable { mutableStateOf("") }
+    var fullEntry by rememberSaveable { mutableStateOf(false) }
+    val presetEntry = quickReview && !fullEntry
     var quantity by rememberSaveable { mutableStateOf("") }
     var km by rememberSaveable { mutableStateOf("") }
     var selectedTime by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -165,15 +171,21 @@ private fun EntryForm(refuel: Boolean, busy: Boolean, defaultMode: FuelMode = Fu
     val inputs = listOf(modeName, total, quantity, km, selectedTime.toString())
     val isReviewed = reviewed == inputs
     if (!isReviewed || !quickReview) {
-        Text(if (refuel) "New refuel" else "Update odometer", style = MaterialTheme.typography.titleLarge)
+        Text(if (!refuel) "Update odometer" else if (presetEntry) "Quick refuel" else if (fullEntry) "Full refuel" else "New refuel", style = MaterialTheme.typography.titleLarge)
         if (refuel) {
-            if (allowModeChange) Text("Entry mode: ${if (mode == FuelMode.LITERS) "Liters + total paid" else "Total paid + price per liter"}")
-            if (allowModeChange) OutlinedButton(enabled = !busy, onClick = {
+            if (allowModeChange || fullEntry) Text("Entry mode: ${if (mode == FuelMode.LITERS) "Liters + total paid" else "Total paid + price per liter"}")
+            if (allowModeChange || fullEntry) OutlinedButton(enabled = !busy, onClick = {
                 modeName = if (mode == FuelMode.LITERS) FuelMode.UNIT_PRICE.name else FuelMode.LITERS.name
                 quantity = ""; reviewed = null; error = null
             }) { Text(if (mode == FuelMode.LITERS) "Enter price per liter instead" else "Enter liters instead") }
-            Field("Total paid BRL", total, busy, done) { total = it }
-            Field(if (mode == FuelMode.LITERS) "Liters" else "Price per liter BRL/L", quantity, busy, done) { quantity = it }
+            if (presetEntry) {
+                Text("Total paid (BRL)", style = MaterialTheme.typography.titleMedium)
+                RefuelAmounts(total, busy) { total = it; reviewed = null; error = null }
+                TextButton(enabled = !busy, onClick = { fullEntry = true; reviewed = null; error = null },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Full refuel form") }
+            } else Field("Total paid BRL", total, busy, done) { total = it }
+            if (mode == FuelMode.LITERS) Field("Liters", quantity, busy, done) { quantity = it }
+            else UnitPriceField(quantity, busy) { quantity = it }
         }
         Field("Recorded owner odometer km", km, busy, done) { km = it }
         previousKm?.let { Text("Previous recorded odometer: $it km", style = MaterialTheme.typography.bodyMedium) }
@@ -206,5 +218,37 @@ private fun EntryForm(refuel: Boolean, busy: Boolean, defaultMode: FuelMode = Fu
             save(id, mode, total, quantity, km, observationAt(requireNotNull(reviewedTime)))
         }) { Text(if (refuel) "Save refuel" else "Save owner reading") }
         if (quickReview) OutlinedButton(enabled = !busy, onClick = { reviewed = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Edit refuel") }
+    }
+}
+
+@Composable
+private fun RefuelAmounts(value: String, busy: Boolean, choose: (String) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = when {
+            fontScale >= 1.5f -> 1
+            maxWidth >= 340.dp -> 3
+            maxWidth >= 280.dp -> 2
+            else -> 1
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("10", "20", "30", "40", "50").chunked(columns).forEach { amounts ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    amounts.forEach { amount ->
+                        val chosen = value == amount
+                        OutlinedButton(onClick = { choose(amount) }, enabled = !busy,
+                            modifier = Modifier.weight(1f).heightIn(min = 64.dp)
+                                .testTag("refuel-amount-$amount").semantics { selected = chosen },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                contentColor = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)) {
+                            Text((if (chosen) "✓ " else "") + "BRL $amount", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    repeat(columns - amounts.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }

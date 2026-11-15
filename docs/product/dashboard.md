@@ -16,7 +16,13 @@ Enlarged text uses a single scrolling column with no fixed text heights. Quick
 actions retain 64 dp minimum targets and matching typography. Distance displays one
 decimal place without changing stored precision. Unavailable values show a dash
 with an explanation. Measurement details expose reading age, source and coverage;
-a concise maintenance summary links to one Records and maintenance page.
+one Check maintenance button opens the detailed maintenance screen. Red means
+known work due, yellow means review needed (including missing coverage, unknown
+readings, unscheduled work or postponed original due work), and green means nothing
+due only when all evaluations are known and coverage is complete. A short text
+status accompanies each color. The current partial manual coverage prevents a
+blanket green status. Detailed counts stay on the maintenance screen. Records and
+maintenance remains the entry to histories and other parked management.
 
 Settings persist device-local appearance (Follow system by default, Light, Dark)
 and preferred refuel entry (total paid and price per liter by default). Both color
@@ -25,7 +31,10 @@ brightness. Following system respects Android's theme choice/schedule; it does n
 calculate sunrise or sunset.
 
 Quick refuel opens the preferred entry directly without a mode selector. Enter
-total paid, liters or unit price, and the motorcycle's owner odometer. Numeric
+total paid using BRL 10/20/30/40/50 buttons, then liters or unit price and the
+motorcycle's owner odometer. A Full refuel form link on this screen opens arbitrary
+amount entry and mode switching while preserving the draft. No extra dashboard
+action is added. Numeric
 fields use large text and Next/Next/Done keyboard actions; Done releases focus to
 Review without reviewing or saving. Review and Save are full-width 64 dp controls,
 scrollable above the keyboard. The previous owner reading is reference text only.
