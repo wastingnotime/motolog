@@ -171,3 +171,12 @@ refreshes do not use `LocalStore.snapshot()`; the checklist's snapshot excludes
 ride evidence. Schema 3→4 also indexes recent rides and gaps. Existing evidence
 and operation receipts are preserved. See [manual recording](rides.md) for atomic
 callback transactions, timestamp-based gap handling and explicit recovery.
+
+## Schema 7 daily history
+
+Schema 7 adds bike/time indexes for speed events and gap starts. Daily history
+pages distinct RideDay dates and combines zone rows. Evidence queries use the
+recorded offset to select the local date within a bounded UTC range; historical
+allocation does not depend on the viewing zone. Migration retains raw evidence,
+receipts and projections, adding zero/unavailable day rows for legacy session
+starts without a projection. Gap evidence is grouped by its recorded start day.

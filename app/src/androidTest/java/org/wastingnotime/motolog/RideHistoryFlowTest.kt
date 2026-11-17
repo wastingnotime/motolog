@@ -33,13 +33,9 @@ class RideHistoryFlowTest {
             }
             repo.stop("measured", observationAt(now + 25_000))
             compose.setContent { RideHistoryScreen(repo, "bike") {} }
-            waitFor("${observationText(emptyStart)} · Ended")
-            click("${observationText(emptyStart)} · Ended")
-            waitFor("GPS distance: unavailable · no eligible pairs")
-            compose.onNodeWithText("Average speed: unavailable · no eligible time").assertExists()
-            compose.onNodeWithText("Eligible duration: unavailable").assertExists()
-            click("Back to rides"); waitFor("${observationText(stoppedStart)} · Ended")
-            click("${observationText(stoppedStart)} · Ended")
+            val date = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            waitFor("$date · Daily tracking")
+            click("$date · Daily tracking")
             waitFor("GPS distance: 0.000 km")
             compose.onNodeWithText("Average speed: 0.0 km/h").assertExists()
             compose.onNodeWithText("Eligible duration: 24 seconds").assertExists()
@@ -48,7 +44,7 @@ class RideHistoryFlowTest {
             click("Next speed events"); waitFor("First speed events")
             click("First speed events"); waitFor("Next speed events")
             click("Recording source details")
-            compose.onNodeWithText("Projection: ${RideMetrics.VERSION}", substring = true).performScrollTo().assertExists()
+            compose.onNodeWithText("recorded local-day allocations", substring = true).performScrollTo().assertExists()
         } finally { db.close(); context.deleteDatabase(name) }
     }
 }

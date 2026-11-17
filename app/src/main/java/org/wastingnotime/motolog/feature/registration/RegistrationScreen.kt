@@ -110,7 +110,7 @@ fun RegistrationScreen(repository: RegistrationRepository, maintenance: Maintena
                             val reading = saved.readings.filter { it.certainty == Certainty.CONFIRMED }
                                 .maxByOrNull { it.observed!!.epochMillis }
                             Text(if (reading == null) "Owner odometer: unknown. Add a reading when available."
-                                else "Last confirmed owner reading: ${reading.kilometers} km\nObserved: ${java.time.Instant.ofEpochMilli(reading.observed!!.epochMillis)}\nHistorical readings are not automatically current.")
+                                else "Last confirmed owner reading: ${reading.kilometers} km\nObserved: ${org.wastingnotime.motolog.feature.common.observationText(reading.observed!!)}\nHistorical readings are not automatically current.")
                             Text("Prior service: ${saved.histories.size} reviewed records. Missing history and anchors remain unknown.")
                             if (fuel != null) Button(onClick = { screen = "fuel" },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Refuel and owner odometer") }
@@ -271,7 +271,7 @@ private fun EntryForm(bikeId: String, items: List<ChecklistItem>, repository: Re
         Text("Review entry", style = MaterialTheme.typography.titleLarge)
         val history = shown.batch.histories.firstOrNull()
         val reading = shown.batch.readings.firstOrNull()
-        Text("Original note: ${shown.batch.importRows.single().sourceNote}\nType: $kind · certainty: $certainty\nDate: ${history?.performedDate ?: "unknown"}\nOdometer: ${history?.odometerKm ?: reading?.kilometers ?: "unknown"}\nObserved: ${reading?.observed?.let { java.time.Instant.ofEpochMilli(it.epochMillis) } ?: "unknown"}\nCost: ${history?.costBrl ?: "unknown"}")
+        Text("Original note: ${shown.batch.importRows.single().sourceNote}\nType: $kind · certainty: $certainty\nDate: ${history?.performedDate ?: "unknown"}\nOdometer: ${history?.odometerKm ?: reading?.kilometers ?: "unknown"}\nObserved: ${reading?.observed?.let { org.wastingnotime.motolog.feature.common.observationText(it) } ?: "unknown"}\nCost: ${history?.costBrl ?: "unknown"}")
         val rule = shown.batch.histories.firstOrNull()?.rule ?: shown.batch.occurrences.firstOrNull()?.rule
         Text("Action mapping: ${rule?.let { "${it.action}: ${it.component}; ${it.sourceKind}; ${it.locator.orEmpty()}" } ?: "None"}")
         Text("Will save ${shown.batch.histories.size} performed record(s), ${shown.batch.occurrences.size} open job(s), ${shown.batch.readings.size} reading(s). Unknown prior work creates no history. Uncertain work supplies no qualifying anchor.")

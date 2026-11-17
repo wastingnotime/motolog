@@ -16,7 +16,7 @@ import org.wastingnotime.motolog.feature.ride.*
 
 class RideScreenTest {
     @get:Rule val compose = createComposeRule()
-    @Test fun largeStartStopAndExplicitSameRideRecoveryRemainAccessibleWithoutFixes() {
+    @Test fun largeStartStopAndDailyRecoveryRemainAccessibleWithoutFixes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val app = context.applicationContext as MotoLogApplication
@@ -42,17 +42,20 @@ class RideScreenTest {
             val id = repository.status().first!!.id
             assertEquals(RideState.ACTIVE, repository.status().first!!.state)
             context.stopService(Intent(context, RideCaptureService::class.java))
-            waitText("Resume same ride")
+            waitText("Start ride")
             compose.onNodeWithTag("ride-state").assertTextContains("Interrupted", substring = true)
-            click("Resume same ride"); waitText("Stop ride")
-            assertEquals(id, repository.status().first!!.id)
+            click("Start ride"); waitText("Stop ride")
+            assertNotEquals(id, repository.status().first!!.id)
             click("Stop ride"); waitText("Start ride")
             assertNull(repository.status().first)
             click("Start ride"); waitText("Stop ride")
             val nextId = repository.status().first!!.id
             assertNotEquals(id, nextId)
             context.stopService(Intent(context, RideCaptureService::class.java))
-            waitText("End at last observation"); click("End at last observation"); waitText("Start ride")
+            waitText("Start ride")
+            compose.onNodeWithText("End at last observation").assertDoesNotExist()
+            click("Start ride"); waitText("Stop ride")
+            click("Stop ride"); waitText("Start ride")
             assertNull(repository.status().first)
             assertEquals(RideState.ENDED, app.database.dao().ride(nextId)!!.state)
         } finally { context.stopService(Intent(context, RideCaptureService::class.java)) }

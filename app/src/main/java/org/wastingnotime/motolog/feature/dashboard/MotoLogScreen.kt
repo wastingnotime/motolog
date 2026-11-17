@@ -43,7 +43,6 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
     val preferences = rememberRiderPreferences()
     val snackbars = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var metricDetails by rememberSaveable { mutableStateOf(false) }
     var route by rememberSaveable { mutableStateOf("dashboard") }
     var saved by remember { mutableStateOf<WriteBatch?>(null) }
     var ride by remember { mutableStateOf<RideRepository.View?>(null) }
@@ -157,14 +156,9 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                                         DashboardMetric("Last refuel odometer", status.refuelReading?.kilometers?.let { km -> "$km km" }
                                             ?: "Unavailable", "dashboard-last-refuel")
                                     ))
-                                    TextButton(onClick = { metricDetails = !metricDetails }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (metricDetails) "Hide measurement details" else "Measurement details") }
-                                    if (metricDetails) {
-                                        Text("GPS today includes measured stops; gaps excluded. Coverage may be partial." + (status.unavailable?.let { "\nSince refuel: ${it.message}" } ?: ""), style = MaterialTheme.typography.bodySmall)
-                                        status.current?.let { current ->
-                                            Text("Owner reading: ${current.kilometers} km\nObserved: ${observationText(current.observed!!)}\nAge: ${status.currentAgeMillis!! / 60_000} minutes · ${if (status.currentAgeMillis in 0..FuelProjection.FRESH_MILLIS) "fresh" else "not current"}", modifier = Modifier.testTag("dashboard-reading"))
-                                        } ?: Text("Current owner reading: unavailable", modifier = Modifier.testTag("dashboard-reading"))
-                                        Text("GPS never supplies the motorcycle odometer.", style = MaterialTheme.typography.bodySmall)
-                                    }
+                                    Text(org.wastingnotime.motolog.feature.common.ownerReadingAgeText(status.currentAgeMillis),
+                                        modifier = Modifier.testTag("dashboard-reading"))
+                                    Text("GPS estimates · partial coverage", style = MaterialTheme.typography.bodySmall)
                                     MaintenanceButton(maintenanceIndicator(due), dark) { route = "maintenance" }
                                     OutlinedButton(onClick = { route = "records" }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Records and maintenance") }
                                     Spacer(Modifier.height(24.dp))

@@ -106,7 +106,7 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
                                     Text("Entered mode: ${if (entry.mode == FuelMode.LITERS) "Liters + total paid" else "Total paid + price per liter"}")
                                     Text("Exact entered total paid: BRL ${entry.totalBrl}\nExact entered ${if (entry.mode == FuelMode.LITERS) "liters" else "price per liter BRL"}: ${entry.enteredQuantity}")
                                     Text("Derived ${if (entry.mode == FuelMode.LITERS) "price per liter" else "liters"}: ${values?.let { if (entry.mode == FuelMode.LITERS) it.unitPrice else it.liters } ?: "unavailable"}\nDivision: scale 12, HALF_UP; display: 3 decimal places.")
-                                    Text("Recorded at: ${Instant.ofEpochMilli(entry.recordedAt)}")
+                                    Text("Recorded at: ${org.wastingnotime.motolog.feature.common.localTimestampText(entry.recordedAt)}")
                                 }
                             }
                         }

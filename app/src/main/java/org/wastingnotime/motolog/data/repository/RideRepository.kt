@@ -27,6 +27,30 @@ class RideRepository(private val db: MotoLogDatabase) {
             (active ?: recent.firstOrNull())?.let { dao.recentGaps(it.id) }.orEmpty())
     }
 
+    data class DailySummary(val date: String, val meters: Double, val millis: Long, val gaps: Long, val rejected: Long) {
+        val averageKmh get() = if (millis > 0) meters / millis * 3600 else null
+    }
+    fun dailyHistory(bike: String, offset: Int = 0): List<String> = dao.dailyHistory(bike, offset)
+    fun dailySummary(bike: String, date: String): DailySummary = db.runInTransaction<DailySummary> {
+        val days = dao.days(bike, date)
+        DailySummary(date, days.sumOf { it.meters }, days.sumOf { it.eligibleMillis }, days.sumOf { it.gaps }, days.sumOf { it.rejected })
+    }
+    // All legal offsets are within ±18 h. Filter by each observation's saved
+    // offset inside this indexed UTC window, independently of the viewing zone.
+    private fun dayBounds(date: String): Pair<Long, Long> {
+        val midnight = java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        return midnight - 18 * 3_600_000L to midnight + 42 * 3_600_000L
+    }
+    fun dailyEvents(bike: String, date: String, offset: Int = 0): List<RideSample> {
+        val (lower, upper) = dayBounds(date)
+        return dao.dailyEvents(bike, date, lower, upper, offset)
+    }
+    /** Gap evidence is grouped by recorded start day, like the daily gap count. */
+    fun dailyGaps(bike: String, date: String, offset: Int = 0): List<RideGap> {
+        val (lower, upper) = dayBounds(date)
+        return dao.dailyGaps(bike, date, lower, upper, offset)
+    }
+
     fun history(bike: String, offset: Int = 0): List<RideSession> = dao.ridePage(bike, offset)
     data class Detail(val ride: RideSession, val total: RideTotal?, val gapCount: Long,
         val rejected: Long, val cursor: RecordingCursor?) {
@@ -47,6 +71,11 @@ class RideRepository(private val db: MotoLogDatabase) {
             return@runInTransaction requireNotNull(dao.ride(it.fingerprint.removePrefix(receiptPrefix)))
         }
         if (!automatic) dao.disarm()
+        // Closing an interrupted interval and starting the next is one transaction.
+        dao.activeRide()?.takeIf { it.state == RideState.INTERRUPTED }?.let {
+            require(it.bikeId == bike)
+            stop(it.id, at, lastObservation = true)
+        }
         dao.activeRide()?.let {
             require(it.state == RideState.ACTIVE) { "Resume or end the interrupted ride first." }
             require(it.bikeId == bike) { "Active ride belongs to a different motorcycle." }
@@ -173,7 +202,10 @@ class RideRepository(private val db: MotoLogDatabase) {
     fun automatic(): AutomaticState? = dao.automatic()
     fun disarm() = db.runInTransaction { dao.disarm() }
     fun arm(bike: String, epoch: String, minimumElapsed: Long, settings: AutomaticDetection.Settings = AutomaticDetection.Settings()) = db.runInTransaction {
-        require(dao.activeRide()?.state != RideState.INTERRUPTED) { "Recover the interrupted ride first." }
+        dao.activeRide()?.takeIf { it.state == RideState.INTERRUPTED }?.let {
+            require(it.bikeId == bike)
+            stop(it.id, it.ended ?: cursor(it).last, lastObservation = true)
+        }
         require(dao.bikeRows().single().id == bike)
         // Repeated Arm cannot erase an in-flight window.
         if (dao.automatic() == null) dao.checkpoint(AutomaticState(bike = bike, epoch = epoch, minimumElapsed = minimumElapsed,

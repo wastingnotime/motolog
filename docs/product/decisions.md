@@ -38,6 +38,23 @@ bootstrap first. Task readiness still requires its producers and scoped decision
 | Oil and oil-filter mileage milestones | Required by coordinator review | Simple intervals are an initial increment only. The maintenance due slice must design and implement fixed absolute mileage milestones, reconciliation and unknown calendar-anchor handling before acceptance. |
 | Other unsupported schedule semantics and configurable tracking thresholds | Proposed/deferred | Unquantified condition/event facts remain visible for manual review. Other inspection milestones need separate design. No threshold settings in initial V1; tuning requires versioned defaults and renewed test evidence. |
 
+## Daily tracking and gauge clarification, 2026-11-17
+
+**Accepted owner direction, implemented:** `5"` in the gauge-age
+request means five minutes. One ride observation means one daily tracking summary;
+all Start/Stop intervals that day continue contributing to it. Interruption and
+subsequent recording must not create multiple user-facing trackings for that day.
+The owner identified the current End at last observation recovery flow as part
+of the simplification. This refines daily tracking presentation; it does not
+authorize inferred distance or time during unrecorded gaps.
+
+The [revised adjustment plan](dashboard-adjustments-plan.md) proposes daily
+history, a single Start recovery path and internal capture intervals, alongside
+local timestamp display and always-visible gauge age. The owner authorized execution of the plan. Daily history, single-Start
+recovery, local timestamp display and the always-visible owner-reading age are
+implemented. Capture interval IDs remain internal; older references below to
+Resume / End describe internal lifecycle operations, not current UI choices.
+
 ## Registration, anchors and completed history
 
 The one-bike preset describes the target range, not a verified personal identity.

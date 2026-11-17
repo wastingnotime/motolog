@@ -112,3 +112,16 @@ Record each suite's actual result and device in the local evidence report.
 Required failures and missing physical evidence prevent final acceptance. Keep
 unsupported maintenance rules, applicability questions and unresolved defects
 explicit in the task; do not convert emulator success into field acceptance.
+
+## Local time, gauge age and daily tracking checks
+
+The 2026-11-17 adjustment adds `DisplayTimeTest` for exact five-minute age
+boundaries, missing/future readings, device-zone date conversion and DST overlap
+formatting. `SchemaTest` validates schema 6→7 and indexed daily evidence access.
+`RideRepositoryTest` covers repeated Start after interruption, daily aggregation
+across internal intervals, midnight allocation, saved totals after reopening and
+explicit automatic re-arming. `RideHistoryFlowTest` now exercises daily details
+and event paging; `RideScreenTest` checks the single Start recovery path.
+`DashboardFlowTest` checks always-visible age and absence of the details toggle,
+with the existing normal/enlarged-text and light/dark visual protocol.
+These checks preserve the distinction between emulator and physical field evidence.

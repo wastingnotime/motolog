@@ -12,9 +12,22 @@ import java.util.Locale
 import org.wastingnotime.motolog.domain.model.Observation
 import org.wastingnotime.motolog.domain.ride.observationAt
 
-fun observationText(value: Observation): String =
-    Instant.ofEpochMilli(value.epochMillis).atZone(ZoneId.of(value.zoneId))
-        .format(DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a z", Locale.US))
+fun localTimestampText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    Instant.ofEpochMilli(epochMillis).atZone(zone)
+        .format(DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.US))
+
+fun observationText(value: Observation): String = localTimestampText(value.epochMillis)
+
+fun ownerReadingAgeText(ageMillis: Long?): String = when {
+    ageMillis == null -> "Owner reading unavailable"
+    ageMillis < 0 -> "Check observation time"
+    ageMillis < 5 * 60_000L -> "Owner reading · synced"
+    ageMillis < 10 * 60_000L -> "Owner reading · delay 5 min"
+    ageMillis < 15 * 60_000L -> "Owner reading · delay 10 min"
+    ageMillis < 30 * 60_000L -> "Owner reading · delay 15 min"
+    ageMillis < 60 * 60_000L -> "Owner reading · delay 30 min"
+    else -> "Owner reading · delay 1 h +"
+}
 
 /** Null means observed now; the command freezes the instant on review, not on retry. */
 @Composable

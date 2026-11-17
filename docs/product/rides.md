@@ -26,13 +26,16 @@ quality, sampling and speed-event defaults.
 The service deliberately does not silently restart. On process initialization,
 any active ride becomes interrupted. Service loss, disabled GPS or detected
 permission revocation also interrupts it. A new process has a new clock epoch.
-**Resume same ride** takes manual ownership, resets the baseline and preserves the
-unobserved gap; **End at last observation** ends at the last persisted usable fix,
-or start when there is no usable fix. Permission revocation or force-stop can kill
-the process before cleanup; reopening performs the same recovery. No distance or
-eligible time is inferred during downtime. The unmeasured tail between the last
+The main controls offer Start after interruption and Stop while recording.
+Start seals the interrupted internal interval at its last persisted usable fix
+(or start if no usable fix exists) and creates a fresh capture interval in the
+same transaction. Repeated commands are idempotent. All intervals contribute to
+one summary/history entry per recorded local date. There is no separate Resume /
+End at last observation choice or duration disclaimer in the main ride area.
+Saved daily summaries remain readable even when the owner does not restart.
+No distance or eligible time is inferred during downtime. The unmeasured tail between the last
 fix and an explicit Stop is also retained as a gap. If Stop's wall clock is before
-already saved usable observations, End uses the latest such existing observation
+already saved usable observations, closure uses the latest such existing observation
 (or start when none exists), including when an earlier clock change already moved
 the cursor backward. An explicit `WALL_CLOCK_CHANGE_AT_STOP` gap retains the
 backward stop observation; the fallback contributes no distance or eligible time.
@@ -145,3 +148,15 @@ availability, OEM/custom-ROM process behavior, battery use or touch usability.
 The reported Moto G5 on Android 15 remains an owner-controlled physical validation
 target, using parked controls and ordinary riding with records kept local.
 API 26/30/36 and physical runs must be reported separately when performed.
+
+## Daily presentation and time display, 2026-11-17
+
+Start/Stop, manual and automatic intervals, and recording after interruption all
+contribute to one daily summary. Stop pauses collection without closing the day's
+summary. The next local day has its own summary; a continuous capture interval
+can contribute allocated portions to both days. Daily history uses persisted
+local-day projections and bounded, indexed day-scoped event/gap-start queries.
+Capture IDs remain internal evidence. Gap lists group by recorded start day;
+no unrecorded gap contributes time or distance. Timestamp display uses the viewing
+device's local zone without a timezone suffix; historical allocation stays based
+on recorded zones. See the [accepted adjustment plan](dashboard-adjustments-plan.md).

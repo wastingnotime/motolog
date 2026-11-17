@@ -15,6 +15,22 @@ class SchemaTest {
         MotoLogDatabase::class.java)
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Test fun versionSixAddsDailyEvidenceIndexesAndRetainsRecords() {
+        val name = "migration-6-7-test"
+        val old = helper.createDatabase(name, 6)
+        old.execSQL("INSERT INTO Bike (id, slot, manualConfirmed) VALUES ('synthetic', 1, 0)")
+        old.execSQL("INSERT INTO AppliedOperation (id, fingerprint, recordedAt) VALUES ('receipt', 'original', 1)")
+        old.close()
+        val migrated = helper.runMigrationsAndValidate(name, 7, true, MotoLogDatabase.MIGRATION_6_7)
+        migrated.query("SELECT fingerprint FROM AppliedOperation WHERE id = 'receipt'").use {
+            assertTrue(it.moveToFirst()); assertEquals("original", it.getString(0))
+        }
+        migrated.query("EXPLAIN QUERY PLAN SELECT * FROM RideSample WHERE bikeId = 'synthetic' AND observed_epochMillis >= 0 AND observed_epochMillis < 100000").use {
+            assertTrue(it.moveToFirst()); assertTrue(it.getString(3).contains("index_RideSample_bikeId_observed_epochMillis"))
+        }
+        migrated.close(); context.deleteDatabase(name)
+    }
+
     @Test fun versionFiveAddsDisarmedAutomaticCheckpointWithoutChangingExistingRecords() {
         val name = "migration-5-6-test"
         val old = helper.createDatabase(name, 5)

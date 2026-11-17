@@ -93,4 +93,10 @@ internal interface StoreDao {
     @Query("SELECT * FROM AutomaticState WHERE slot = 1") fun automatic(): AutomaticState?
     @Upsert fun checkpoint(row: AutomaticState)
     @Query("DELETE FROM AutomaticState") fun disarm()
+    @Query("SELECT DISTINCT date FROM RideDay WHERE bikeId = :bike ORDER BY date DESC LIMIT 20 OFFSET :offset")
+    fun dailyHistory(bike: String, offset: Int): List<String>
+    @Query("SELECT * FROM RideSample WHERE bikeId = :bike AND observed_epochMillis >= :lower AND observed_epochMillis < :upper AND strftime('%Y-%m-%d', observed_epochMillis / 1000 + observed_offsetSeconds, 'unixepoch') = :date AND speedEvent = 1 ORDER BY observed_epochMillis, id LIMIT 20 OFFSET :offset")
+    fun dailyEvents(bike: String, date: String, lower: Long, upper: Long, offset: Int): List<RideSample>
+    @Query("SELECT * FROM RideGap WHERE bikeId = :bike AND started_epochMillis >= :lower AND started_epochMillis < :upper AND strftime('%Y-%m-%d', started_epochMillis / 1000 + started_offsetSeconds, 'unixepoch') = :date ORDER BY started_epochMillis, id LIMIT 20 OFFSET :offset")
+    fun dailyGaps(bike: String, date: String, lower: Long, upper: Long, offset: Int): List<RideGap>
 }

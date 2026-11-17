@@ -57,6 +57,8 @@ class DashboardFlowTest {
         registration.register(bike, null, false, null, System.currentTimeMillis())
         compose.setContent { MotoLogScreen(registration, maintenance, fuel, app.rides) }
         waitText("Quick refuel")
+        compose.onNodeWithTag("dashboard-reading").performScrollTo().assertTextEquals("Owner reading unavailable")
+        compose.onNodeWithText("Measurement details").assertDoesNotExist()
         compose.onNodeWithText("Start ride").assertIsDisplayed().assertHeightIsAtLeast(64.dp)
         compose.onNodeWithText("Quick refuel").assertIsDisplayed().assertHeightIsAtLeast(64.dp)
         compose.onNodeWithText("Arm automatic mode").assertDoesNotExist()
@@ -84,6 +86,7 @@ class DashboardFlowTest {
         waitText("Start ride")
         assertEquals(org.wastingnotime.motolog.domain.model.FuelMode.UNIT_PRICE, fuel.snapshot().fuels.single().mode)
         compose.onNodeWithTag("dashboard-fuel").performScrollTo().assertTextEquals("0 km")
+        compose.onNodeWithTag("dashboard-reading").performScrollTo().assertTextEquals("Owner reading · synced")
         click("Settings")
         waitText("Appearance")
         click("Dark")

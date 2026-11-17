@@ -6,7 +6,7 @@ attention for one Yamaha Fazer 250 in the 2016/2017 target range. Exact model,
 market and manual applicability must be verified before maintenance data is seeded.
 
 The repository includes an offline stopped-use dashboard, quick refuel, parked
-management navigation, paged ride details, Android registration, sourced editable
+management navigation, paged daily ride history, Android registration, sourced editable
 checklists,
 reviewed local setup entry and atomic maintenance outcomes on transactional,
 app-private Room storage. Product features follow the accepted [execution plan](docs/product/execution-plan.md). No

@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     MaintenanceOccurrence::class, MaintenanceHistory::class, HistoryAnnotation::class,
     FuelEvent::class, RideSession::class, RideSample::class, RideGap::class,
     ImportRow::class, AppliedOperation::class, OccurrenceRevision::class, PreventiveObligation::class, QualifyingAnchor::class,
-    ObligationSatisfaction::class, RecordingCursor::class, QualityFix::class, RideDay::class, RideTotal::class, AutomaticState::class], version = 6, exportSchema = true)
+    ObligationSatisfaction::class, RecordingCursor::class, QualityFix::class, RideDay::class, RideTotal::class, AutomaticState::class], version = 7, exportSchema = true)
 abstract class MotoLogDatabase : RoomDatabase() {
     internal abstract fun dao(): StoreDao
 
@@ -98,12 +98,21 @@ abstract class MotoLogDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_RideSample_bikeId_observed_epochMillis ON RideSample (bikeId, observed_epochMillis)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_RideGap_bikeId_started_epochMillis ON RideGap (bikeId, started_epochMillis)")
+                // Legacy sessions without projections remain visible as unavailable days.
+                db.execSQL("INSERT OR IGNORE INTO RideDay (bikeId, date, zone, meters, eligibleMillis, gaps, rejected) SELECT bikeId, strftime('%Y-%m-%d', started_epochMillis / 1000 + started_offsetSeconds, 'unixepoch'), started_zoneId, 0, 0, 0, 0 FROM RideSession")
+            }
+        }
+
         fun open(context: Context, name: String = "motolog.db"): MotoLogDatabase =
             builder(context, name).build()
 
         internal fun builder(context: Context, name: String): Builder<MotoLogDatabase> =
             Room.databaseBuilder(context.applicationContext, MotoLogDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) { installGuards(db) }
                 })

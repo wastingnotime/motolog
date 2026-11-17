@@ -141,7 +141,7 @@ data class RideSession(
     internal fun fields(): List<Any?> = listOf(id, bikeId, state, activeSlot, ownership, started, ended, algorithmVersion, recordedAt, revision, reducerState)
 }
 
-@Entity(tableName = "RideSample", foreignKeys = [ForeignKey(entity = Bike::class, parentColumns = ["id"], childColumns = ["bikeId"]), ForeignKey(entity = RideSession::class, parentColumns = ["id"], childColumns = ["rideId"])], indices = [Index("bikeId"), Index("rideId"), Index(value = ["rideId", "sequence"], unique = true), Index(value = ["rideId", "observed_epochMillis"])])
+@Entity(tableName = "RideSample", foreignKeys = [ForeignKey(entity = Bike::class, parentColumns = ["id"], childColumns = ["bikeId"]), ForeignKey(entity = RideSession::class, parentColumns = ["id"], childColumns = ["rideId"])], indices = [Index("bikeId"), Index("rideId"), Index(value = ["rideId", "sequence"], unique = true), Index(value = ["rideId", "observed_epochMillis"]), Index(value = ["bikeId", "observed_epochMillis"])])
 data class RideSample(
     @PrimaryKey val id: String,
     val bikeId: String,
@@ -161,7 +161,7 @@ data class RideSample(
     internal fun fields(): List<Any?> = listOf(id, bikeId, rideId, sequence, observed, clockEpoch, elapsedMillis, latitude, longitude, accuracyMeters, speedMps, speedAccuracyMps, speedEvent, recordedAt)
 }
 
-@Entity(tableName = "RideGap", foreignKeys = [ForeignKey(entity = Bike::class, parentColumns = ["id"], childColumns = ["bikeId"]), ForeignKey(entity = RideSession::class, parentColumns = ["id"], childColumns = ["rideId"])], indices = [Index("bikeId"), Index("rideId"), Index(value = ["rideId", "started_epochMillis"])])
+@Entity(tableName = "RideGap", foreignKeys = [ForeignKey(entity = Bike::class, parentColumns = ["id"], childColumns = ["bikeId"]), ForeignKey(entity = RideSession::class, parentColumns = ["id"], childColumns = ["rideId"])], indices = [Index("bikeId"), Index("rideId"), Index(value = ["rideId", "started_epochMillis"]), Index(value = ["bikeId", "started_epochMillis"])])
 data class RideGap(
     @PrimaryKey val id: String,
     val bikeId: String,

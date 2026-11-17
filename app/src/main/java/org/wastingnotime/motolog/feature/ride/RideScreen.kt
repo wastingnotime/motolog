@@ -85,14 +85,14 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, co
                     if (armed) OutlinedButton(onClick = {
                         context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.DISARM))
                     }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Disarm automatic mode") }
-                    else OutlinedButton(onClick = { start(auto = true) }, enabled = view != null && view?.active?.state != RideState.INTERRUPTED,
+                    else OutlinedButton(onClick = { start(auto = true) }, enabled = view != null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Arm automatic mode") }
                 }
                 val active = view?.active
                 if (!configurationOnly) {
                     val stateLabel = when (active?.state) {
                         RideState.ACTIVE -> if (view?.cursor?.gap != null) "Recording · waiting for GPS" else if (active.ownership == org.wastingnotime.motolog.domain.model.RideOwnership.AUTOMATIC) "Recording automatically" else "Recording"
-                        RideState.INTERRUPTED -> "Interrupted · recovery needed"
+                        RideState.INTERRUPTED -> "Interrupted"
                         else -> if (view == null) "Loading ride status…" else "Not recording"
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -111,10 +111,7 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, co
                     if (view == null) Text("Opening saved ride…")
                     else if (active == null) Button(onClick = { start() }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
                     else if (active.state == RideState.INTERRUPTED) {
-                        Text("No distance or time is added for the interruption. Resume uses the same ride, with a new GPS baseline. End uses the last persisted usable observation (or start if none).")
-                        Button(onClick = { start(active.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Resume same ride") }
-                        OutlinedButton(onClick = { runtime.execute { runtime.repository.stop(active.id, observationAt(System.currentTimeMillis()), true) } },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("End at last observation") }
+                        Button(onClick = { start() }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Start ride", style = MaterialTheme.typography.titleLarge) }
                     } else {
                         if (active.ownership == org.wastingnotime.motolog.domain.model.RideOwnership.AUTOMATIC)
                             OutlinedButton(onClick = { start() }) { Text("Take manual ownership") }
@@ -128,8 +125,7 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, co
                     Text("Today · recorded local days", style = MaterialTheme.typography.titleLarge)
                     Text("GPS distance: ${if (saved.millis == 0L) "unavailable · no eligible pairs" else String.format(Locale.US, "%.3f km", saved.meters / 1000)}", modifier = Modifier.testTag("ride-distance"))
                     Text("Average speed: ${saved.averageKmh?.let { String.format(Locale.US, "%.1f km/h", it) } ?: "unavailable · no eligible time"}", modifier = Modifier.testTag("ride-average"))
-                    Text("Partial coverage · ${saved.millis / 1000} eligible seconds, including measured stops. Gaps excluded. ${saved.days.sumOf { it.gaps }} gap starts; ${saved.days.sumOf { it.rejected }} rejected fixes.")
-                    saved.cursor?.gap?.let { Text("Open gap: ${saved.cursor.gapReason} · since ${java.time.Instant.ofEpochMilli(it.epochMillis)} · rejected ${saved.cursor.rejected}") }
+                    saved.cursor?.gap?.let { Text("Open gap: ${saved.cursor.gapReason} · since ${org.wastingnotime.motolog.feature.common.observationText(it)} · rejected ${saved.cursor.rejected}") }
 
                 }
                 if (!embedded) TextButton(onClick = { scope.launch { back() } }) { Text("Back to dashboard") }
@@ -183,7 +179,7 @@ fun RideStatusBar(runtime: RideRuntime) {
         Surface(tonalElevation = 4.dp) {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text((if (armed) "Auto armed · " else "Auto off · ") + if (failure != null) "Recording stopped · reopen to recover"
-                    else if (active.state == RideState.INTERRUPTED) "Ride interrupted · open Ride controls"
+                    else if (active.state == RideState.INTERRUPTED) "Tracking interrupted · return to dashboard"
                     else if (status.second?.gap != null) "Recording · GPS gap" else "Recording · GPS estimate", modifier = Modifier.weight(1f).padding(top = 12.dp))
                 if (active.state == RideState.ACTIVE) Button(onClick = {
                     context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.STOP).putExtra("ride", active.id))

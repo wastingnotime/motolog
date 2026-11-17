@@ -1,5 +1,8 @@
 # Dashboard and parked management
 
+The [local-time, gauge-age and daily-ride adjustment plan](dashboard-adjustments-plan.md)
+records the accepted 2026-11-17 changes and their implementation/verification scope.
+
 The registered motorcycle opens on the offline dashboard. Large labeled Start,
 Stop and Quick refuel controls are for use only while safely stopped. Recording,
 GPS-gap and interrupted states use committed ride state. Dashboard Start/Stop
@@ -17,7 +20,11 @@ Normal-size text uses a compact two-column grid for the four core statistics.
 Enlarged text uses a single scrolling column with no fixed text heights. Quick
 actions retain 64 dp minimum targets and matching typography. Distance displays one
 decimal place without changing stored precision. Unavailable values show a dash
-with an explanation. Measurement details expose reading age, source and coverage;
+with an explanation. Owner-reading age is always visible: synced below five minutes,
+then delay 5/10/15/30 min at those thresholds, and delay 1 h + from 60 minutes.
+Missing/future readings have explicit statuses; the 24-hour validity rule remains.
+GPS estimates retain a concise partial-coverage cue. There is no measurement-details
+toggle; parked histories retain detailed evidence;
 one Check maintenance button opens the detailed maintenance screen. Red means
 known work due, yellow means review needed (including missing coverage, unknown
 readings, unscheduled work or postponed original due work), and green means nothing
@@ -71,14 +78,19 @@ to the registered bike. Registration edits, maintenance projections and commands
 retain transactional validation without loading raw GPS history. Parked routes
 stop dashboard polling; the small persistent recording status still refreshes.
 
-Ride history pages twenty sessions. A selected ride reads its persisted, versioned
-`RideTotal`, eligible duration, average, gap/rejected-fix counts and optional source
-details. Speed events use a sequence cursor and gaps page twenty rows per selected
-ride, using ride indexes. No screen materializes all historical GPS samples.
-Schema 5 adds per-ride totals updated atomically with capture/daily projections.
-Its one-time migration streams existing supported-version evidence, excluding
-saved gaps and rejected-pair boundaries; unknown algorithms remain unavailable.
-Raw evidence and operation receipts are preserved.
+Ride history pages twenty distinct recorded local dates. Each date combines all
+recording intervals and zone projections for that bike into one daily summary.
+Daily details use persisted day distance/eligible time, never whole-session totals
+for a cross-midnight interval. Speed events and gap starts page twenty rows,
+filtered by recorded local date inside an indexed UTC window. Gap details belong
+to their recorded start date, matching daily gap counts. Raw evidence stays local.
+Schema 7 adds bike/time indexes and makes legacy sessions without daily projections
+visible as unavailable days; existing projections, evidence and receipts survive.
+
+All user-facing timestamps use the device's current local zone with en-US
+formatting and no zone/offset suffix. Stored instants remain UTC with their original
+zone/offset provenance. Viewing-zone changes never rebucket historical ride days;
+service/target date-only values retain their entered calendar dates.
 
 Connected checks use synthetic offline records for unavailable/fresh/stale/future
 fuel states, deterministic GPS metrics, Start/Stop/recovery, recording-preserving
