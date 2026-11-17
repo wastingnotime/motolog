@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import org.wastingnotime.motolog.domain.model.FuelMode
+import org.wastingnotime.motolog.domain.ride.AutomaticDetection
 
 /** Device-local display/input preferences; arming GPS remains an explicit action. */
 class RiderPreferences(context: Context) {
@@ -14,6 +15,15 @@ class RiderPreferences(context: Context) {
         FuelMode.valueOf(storage.getString("fuel_mode", FuelMode.UNIT_PRICE.name)!!)
     }.getOrDefault(FuelMode.UNIT_PRICE))
         private set
+    var automaticSettings by mutableStateOf(runCatching {
+        AutomaticDetection.Settings(storage.getInt("auto_start_seconds", 15), storage.getInt("auto_stop_seconds", 300))
+    }.getOrDefault(AutomaticDetection.Settings()))
+        private set
+
+    fun selectAutomaticSettings(value: AutomaticDetection.Settings) {
+        storage.edit().putInt("auto_start_seconds", value.startSeconds).putInt("auto_stop_seconds", value.stopSeconds).apply()
+        automaticSettings = value
+    }
 
     fun selectAppearance(value: String) {
         appearance = value

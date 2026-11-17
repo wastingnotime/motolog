@@ -31,7 +31,7 @@ bootstrap first. Task readiness still requires its producers and scoped decision
 | Average speed | Accepted by owner | Include stopped time in eligible tracking time. |
 | Speed-change event | Accepted by owner | 5 km/h compared with the last recorded speed. |
 | Stopped-use UX | Accepted by owner, 2026-11-15 | Simplify the dashboard and quick refuel; configure automatic tracking and saved input/display preferences in Settings. Default refuel order is total paid, price per liter, odometer, review, save. Support light/dark appearance. Follow system and the precise layout are implementation defaults; see [dashboard behavior](dashboard.md). |
-| Automatic detection | Accepted by owner | Sustained movement starts a ride; five minutes idle stops an automatic ride. Exact rules below are implementation defaults. |
+| Automatic detection | Accepted by owner; configurable durations requested 2026-11-16 | Sustained movement starts a ride; idle stops an automatic ride. Start and stop durations are independently configurable in Settings. Retain 15 s start and 300 s stop defaults; speed and quality rules below remain implementation defaults. |
 | Personal setup | Accepted direction | Collect current odometer/date and qualifying prior services locally; unknown anchors are allowed. No invented personal seeds. |
 | Stack, Android pins and quality constants | Implementation default | One app module, Kotlin/Compose, Room; Android 8.0/API 26 minimum; exact SDK/toolchain pins, matrix and tracking defaults below and in the execution plan. These are not explicitly owner-selected libraries or versions. |
 | Bike/manual match, current reading, service evidence, physical phone | Unresolved input | Registration/owner field validation must establish these; they are not prefilled from guesses. |
@@ -256,6 +256,18 @@ persisted active ride enforced transactionally; repeated callbacks/start/stop
 operations are idempotent. Manual start creates a manual-owned ride that automatic
 idle detection cannot end. Manual start during an automatic ride takes ownership
 of that same ride. Mode changes never fork an existing ride.
+
+**Configurable durations (owner direction, 2026-11-16):** separate local Settings
+values control sustained movement before start and continuous idle before stop.
+Implementation defaults are 15 s and 300 s respectively. Accept whole seconds,
+1–120 s for start and 1–3600 s for stop. The start limit keeps the existing
+256-fix candidate buffer bounded at the requested cadence. Saving both values
+is atomic; invalid input cannot replace saved values. Snapshot both on Arm and
+retain them through automatic stop/start cycles until Disarm/re-arm. Edits apply
+on the next Arm, including when an existing session is armed. Repeated Arm keeps
+its existing snapshot. Preserve applied durations with automatic ride metadata.
+Speed cutoffs, minimum fix count and quality/continuity rules stay unchanged;
+a short start setting may take longer to qualify because four fixes are required.
 
 **Sustained-movement default:** usable speed >= 6 km/h spanning at least 15 s,
 at least four usable fixes, consecutive gaps <= 6 s. A lower speed, unusable fix

@@ -45,4 +45,4 @@ data class RideTotal(@PrimaryKey val rideId: String, val algorithmVersion: Strin
 @Entity
 data class AutomaticState(@PrimaryKey val slot: Int = 1, val bike: String,
     val epoch: String, val minimumElapsed: Long, val payload: String = "[]",
-    val idleSince: Long? = null, val version: String = org.wastingnotime.motolog.domain.ride.AutomaticDetection.VERSION)
+    val idleSince: Long? = null, val version: String = org.wastingnotime.motolog.domain.ride.AutomaticDetection.Settings().checkpointVersion)

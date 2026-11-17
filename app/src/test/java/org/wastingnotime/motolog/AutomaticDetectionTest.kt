@@ -36,4 +36,38 @@ class AutomaticDetectionTest {
             assertFalse(AutomaticDetection.reduce(w, it, true).stop)
         }
     }
+
+    @Test fun configurableDurationsAreIndependentAndUseExactBoundaries() {
+        val settings = AutomaticDetection.Settings(startSeconds = 30, stopSeconds = 7)
+        var window = AutomaticDetection.Window()
+        for (t in 0L..25_000L step 5_000) {
+            val result = AutomaticDetection.reduce(window, fix(t), false, settings)
+            assertFalse(result.start); window = result.window
+        }
+        assertFalse(AutomaticDetection.reduce(window, fix(29_999), false, settings).start)
+        assertTrue(AutomaticDetection.reduce(window, fix(30_000), false, settings).start)
+        window = AutomaticDetection.Window()
+        for (t in 0L..6_000L step 1_000) {
+            val result = AutomaticDetection.reduce(window, fix(t, 0.0), true, settings)
+            assertFalse(result.stop); window = result.window
+        }
+        assertFalse(AutomaticDetection.reduce(window, fix(6_999, 0.0), true, settings).stop)
+        assertTrue(AutomaticDetection.reduce(window, fix(7_000, 0.0), true, settings).stop)
+        // A short configured duration still requires four quality fixes.
+        val short = AutomaticDetection.Settings(1, 1)
+        assertFalse(AutomaticDetection.reduce(AutomaticDetection.Window(listOf(fix(0))), fix(5_000), false, short).start)
+    }
+
+    @Test fun timingSnapshotsRoundTripAndRejectInvalidSettings() {
+        listOf(AutomaticDetection.Settings(), AutomaticDetection.Settings(1, 3600), AutomaticDetection.Settings(120, 1)).forEach {
+            assertEquals(it, AutomaticDetection.settingsFromVersion(it.checkpointVersion))
+        }
+        assertEquals(AutomaticDetection.Settings(), AutomaticDetection.settingsFromVersion("auto-v1-start6-15s-4fix-6s-idle3-300s-10s"))
+        listOf("unknown", "${AutomaticDetection.VERSION}|0|300", "${AutomaticDetection.VERSION}|15|oops").forEach {
+            assertNull(AutomaticDetection.settingsFromVersion(it))
+        }
+        listOf(0 to 300, 121 to 300, 15 to 0, 15 to 3601).forEach { (start, stop) ->
+            assertThrows(IllegalArgumentException::class.java) { AutomaticDetection.Settings(start, stop) }
+        }
+    }
 }

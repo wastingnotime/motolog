@@ -7,6 +7,8 @@ and Quick refuel remain in a bottom action area while statistics scroll; managem
 screens retain a visible recording status and Stop. Automatic tracking defaults
 off. The dashboard's 48 dp Auto off/Auto armed control opens Settings, where explicit
 Arm/Disarm controls explain monitoring, battery use and interruption re-arming.
+Settings also saves independent start and stop durations locally; see the
+allowed ranges, defaults and next-arm behavior in the ride lifecycle below.
 Arming is a live action, never a persisted opt-in that silently restarts GPS.
 See the [automatic lifecycle](rides.md). Motion-based lockout is absent under the
 accepted V1 decision. Stop stays available independently of GPS fixes.

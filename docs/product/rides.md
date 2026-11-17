@@ -53,11 +53,19 @@ location leaves auto off, with an explanation and saved records still available.
 Manual recording uses the same precise-location prerequisite and remains available
 when automatic mode is off.
 
-A quality-approved sequence at >=6 km/h qualifies after at least 15 seconds and
+Settings provides separate **Auto-start duration (seconds)** and **Auto-stop
+duration (seconds)** fields. Defaults are 15 and 300 seconds; whole-second
+ranges are 1–120 and 1–3600 respectively. Save both together locally. Changes
+apply next time tracking is armed. Each armed session retains its durations,
+including across automatic stop/start cycles; repeated Arm preserves its snapshot.
+The applied durations persist with the detection checkpoint and automatic ride
+metadata. Invalid input cannot replace saved settings.
+
+A quality-approved sequence at >=6 km/h qualifies after the configured start duration and
 four fixes, with gaps <=6 seconds and plausible clock/geodesic pairs. A lower speed,
 rejected fix or continuity break resets it. Qualification creates one automatic-owned
 ride at the first buffered observation and commits all candidate samples and daily
-totals atomically. Five minutes continuously <=3 km/h ends only an automatic-owned
+totals atomically. The configured stop duration continuously <=3 km/h ends only an automatic-owned
 ride, at the qualifying observation, including measured stopped time. Gaps <=10
 seconds are allowed for idle; missing GPS, invalid pairs and speed >3 km/h reset
 the idle window. Brief stops and stopped jitter cannot end a ride prematurely.
@@ -71,7 +79,7 @@ interruption takes manual ownership and leaves automatic mode off.
 Schema 6 adds a single bounded detection checkpoint. Candidate fixes and the
 idle anchor persist in the same transaction as ride samples, callback receipts
 and projections. Candidate capacity is 256 fixes; an excessive burst resets the
-window safely. Every fix commits immediately. The detection version is retained
+window safely. Every fix commits immediately. The detection version and applied durations are retained
 in an automatic ride's reserved reducer-state field, independently of the GPS
 metrics algorithm version. Process initialization and service/permission loss
 discard armed state and unqualified candidates; existing rides become interrupted.

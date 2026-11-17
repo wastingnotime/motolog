@@ -52,6 +52,27 @@ class AutomaticRideTest {
         assertEquals(2, db.dao().rideSessionRows().size)
     }
 
+    @Test fun configuredDurationsSurviveReopenAndRepeatedArmKeepsSnapshot() {
+        rides.disarm()
+        val settings = AutomaticDetection.Settings(30, 7)
+        rides.arm("bike", "epoch", 0, settings)
+        listOf(0L, 5_000, 10_000, 15_000).forEach { capture(it) }
+        assertNull(rides.status().first)
+        db.close(); db = MotoLogDatabase.open(context, "automatic-test"); rides = RideRepository(db)
+        rides.arm("bike", "epoch", 0, AutomaticDetection.Settings(1, 300))
+        assertEquals(settings.checkpointVersion, rides.automatic()!!.version)
+        listOf(20_000L, 25_000, 30_000).forEach { capture(it) }
+        val ride = rides.status().first!!
+        assertEquals(at(0), ride.started)
+        assertEquals(settings.checkpointVersion, ride.reducerState)
+        for (t in 31_000L..37_000L step 1_000) capture(t, 0.0)
+        assertNotNull(rides.status().first)
+        capture(38_000, 0.0)
+        assertNull(rides.status().first)
+        assertNotNull(rides.automatic())
+        assertEquals(38_000, rides.detail(ride.id).total!!.eligibleMillis)
+    }
+
     @Test fun manualTakeoverDisarmRestartAndStaleStopPreserveSingleRide() {
         listOf(0L, 5_000, 10_000, 15_000).forEach { capture(it) }
         val automatic = rides.status().first!!

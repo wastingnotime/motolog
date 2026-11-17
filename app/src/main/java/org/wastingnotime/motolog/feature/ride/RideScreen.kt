@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -15,10 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.*
 import org.wastingnotime.motolog.data.repository.RideRepository
 import org.wastingnotime.motolog.domain.model.RideState
 import org.wastingnotime.motolog.domain.ride.observationAt
+import org.wastingnotime.motolog.domain.ride.AutomaticDetection
+import org.wastingnotime.motolog.feature.common.rememberRiderPreferences
 import java.time.LocalDate
 import java.util.Locale
 import java.util.UUID
@@ -75,7 +80,8 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, co
                 }
                 if (!embedded || configurationOnly) {
                     Text(if (armed) "Automatic tracking: armed" else "Automatic tracking: off", style = MaterialTheme.typography.titleMedium)
-                    Text("Movement starts recording automatically; five minutes idle ends an automatic ride. Monitoring uses GPS and battery. Re-arm explicitly after interruption. Manual Stop also disarms monitoring.")
+                    AutomaticTimingSettings()
+                    Text("Monitoring uses GPS and battery. Re-arm explicitly after interruption. Manual Stop also disarms monitoring.")
                     if (armed) OutlinedButton(onClick = {
                         context.startService(Intent(context, RideCaptureService::class.java).setAction(RideCaptureService.DISARM))
                     }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Disarm automatic mode") }
@@ -130,6 +136,25 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, co
             }
         }
     }
+}
+
+@Composable
+private fun AutomaticTimingSettings() {
+    val preferences = rememberRiderPreferences()
+    val saved = preferences.automaticSettings
+    var start by rememberSaveable { mutableStateOf(saved.startSeconds.toString()) }
+    var stop by rememberSaveable { mutableStateOf(saved.stopSeconds.toString()) }
+    val settings = runCatching { AutomaticDetection.Settings(start.toInt(), stop.toInt()) }.getOrNull()
+    Text("Start after sustained movement at ≥6 km/h; stop after idle at ≤3 km/h. Durations are independent. GPS quality checks and at least four start fixes still apply.")
+    OutlinedTextField(start, { start = it }, label = { Text("Auto-start duration (seconds)") },
+        supportingText = { Text("1–120 seconds · default 15") }, isError = start.toIntOrNull() !in 1..120,
+        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(stop, { stop = it }, label = { Text("Auto-stop duration (seconds)") },
+        supportingText = { Text("1–3600 seconds · default 300 (5 minutes)") }, isError = stop.toIntOrNull() !in 1..3600,
+        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+    OutlinedButton(onClick = { settings?.let(preferences::selectAutomaticSettings) },
+        enabled = settings != null && settings != saved, modifier = Modifier.fillMaxWidth()) { Text("Save tracking durations") }
+    Text("Saved: start ${saved.startSeconds} s · stop ${saved.stopSeconds} s. Changes apply next time you arm tracking; an armed session keeps its durations.")
 }
 
 /** Remains visible in parked management flows; Stop never depends on a fix or motion. */

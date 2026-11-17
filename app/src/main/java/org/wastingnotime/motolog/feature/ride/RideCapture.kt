@@ -98,7 +98,8 @@ class RideCaptureService : Service(), LocationListener {
         val bike = intent.getStringExtra("bike") ?: ""
         runtime.execute({
             if (intent.action == ARM) {
-                runtime.repository.arm(bike, runtime.epoch, minimumElapsed)
+                runtime.repository.arm(bike, runtime.epoch, minimumElapsed,
+                    org.wastingnotime.motolog.feature.common.RiderPreferences(applicationContext).automaticSettings)
             } else if (intent.action == RESUME) {
                 requireNotNull(rideId)
                 runtime.repository.resume(rideId, at, runtime.epoch, minimumElapsed)

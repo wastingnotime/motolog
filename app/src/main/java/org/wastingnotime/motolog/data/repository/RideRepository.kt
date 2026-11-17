@@ -172,11 +172,12 @@ class RideRepository(private val db: MotoLogDatabase) {
 
     fun automatic(): AutomaticState? = dao.automatic()
     fun disarm() = db.runInTransaction { dao.disarm() }
-    fun arm(bike: String, epoch: String, minimumElapsed: Long) = db.runInTransaction {
+    fun arm(bike: String, epoch: String, minimumElapsed: Long, settings: AutomaticDetection.Settings = AutomaticDetection.Settings()) = db.runInTransaction {
         require(dao.activeRide()?.state != RideState.INTERRUPTED) { "Recover the interrupted ride first." }
         require(dao.bikeRows().single().id == bike)
         // Repeated Arm cannot erase an in-flight window.
-        if (dao.automatic() == null) dao.checkpoint(AutomaticState(bike = bike, epoch = epoch, minimumElapsed = minimumElapsed))
+        if (dao.automatic() == null) dao.checkpoint(AutomaticState(bike = bike, epoch = epoch, minimumElapsed = minimumElapsed,
+            version = settings.checkpointVersion))
     }
 
     /** Detection checkpoint, candidate replay and ride projections share one transaction. */
@@ -185,7 +186,8 @@ class RideRepository(private val db: MotoLogDatabase) {
         if (dao.operation(receipt) != null) return@runInTransaction
         val state = dao.automatic()
         if (state == null) { accept(id, fix); return@runInTransaction }
-        if (fix.clockEpoch != state.epoch || state.version != AutomaticDetection.VERSION) {
+        val settings = AutomaticDetection.settingsFromVersion(state.version)
+        if (fix.clockEpoch != state.epoch || settings == null) {
             interrupt("AUTOMATIC_CLOCK_CHANGE", fix.observed); return@runInTransaction
         }
         if (fix.elapsed < state.minimumElapsed) return@runInTransaction
@@ -195,13 +197,14 @@ class RideRepository(private val db: MotoLogDatabase) {
             dao.checkpoint(state.copy(payload = "[]", idleSince = null))
         } else {
             val old = AutomaticDetection.Window(decode(state.payload), state.idleSince)
-            val result = AutomaticDetection.reduce(old, fix, ride != null)
+            val result = AutomaticDetection.reduce(old, fix, ride != null, settings)
             when {
                 result.start -> {
                     val first = result.window.fixes.first()
                     val saved = start("auto:$id", state.bike, first.observed, state.epoch, first.elapsed, automatic = true)
                     result.window.fixes.forEachIndexed { index, candidate -> accept("buffer:$id:$index", candidate) }
                     check(saved.ownership == RideOwnership.AUTOMATIC)
+                    dao.update(saved.copy(reducerState = state.version))
                     dao.checkpoint(state.copy(payload = "[]", idleSince = null))
                 }
                 result.stop -> {
@@ -211,7 +214,7 @@ class RideRepository(private val db: MotoLogDatabase) {
                 else -> dao.checkpoint(state.copy(payload = encode(result.window.fixes), idleSince = result.window.idleSince))
             }
         }
-        dao.insert(AppliedOperation(receipt, AutomaticDetection.VERSION, fix.observed.epochMillis))
+        dao.insert(AppliedOperation(receipt, state.version, fix.observed.epochMillis))
     }
 
     private fun encode(fixes: List<RideMetrics.Fix>): String = JSONArray().apply {
