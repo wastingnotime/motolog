@@ -30,11 +30,14 @@ class RideRepository(private val db: MotoLogDatabase) {
     data class DailySummary(val date: String, val meters: Double, val millis: Long, val gaps: Long, val rejected: Long) {
         val averageKmh get() = if (millis > 0) meters / millis * 3600 else null
     }
-    fun dailyHistory(bike: String, offset: Int = 0): List<String> = dao.dailyHistory(bike, offset)
-    fun dailySummary(bike: String, date: String): DailySummary = db.runInTransaction<DailySummary> {
-        val days = dao.days(bike, date)
+    fun dailyHistory(bike: String, offset: Int = 0): List<DailySummary> =
+        dao.dailyHistory(bike, offset).groupBy { it.date }.map { (date, days) -> summarize(date, days) }
+
+    fun dailySummary(bike: String, date: String): DailySummary = summarize(date, dao.days(bike, date))
+
+    private fun summarize(date: String, days: List<RideDay>) =
         DailySummary(date, days.sumOf { it.meters }, days.sumOf { it.eligibleMillis }, days.sumOf { it.gaps }, days.sumOf { it.rejected })
-    }
+
     // All legal offsets are within ±18 h. Filter by each observation's saved
     // offset inside this indexed UTC window, independently of the viewing zone.
     private fun dayBounds(date: String): Pair<Long, Long> {

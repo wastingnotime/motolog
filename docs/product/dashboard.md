@@ -20,18 +20,17 @@ Normal-size text uses a compact two-column grid for the four core statistics.
 Enlarged text uses a single scrolling column with no fixed text heights. Quick
 actions retain 64 dp minimum targets and matching typography. Distance displays one
 decimal place without changing stored precision. Unavailable values show a dash
-with an explanation. Owner-reading age is always visible: synced below five minutes,
-then delay 5/10/15/30 min at those thresholds, and delay 1 h + from 60 minutes.
-Missing/future readings have explicit statuses; the 24-hour validity rule remains.
-GPS estimates retain a concise partial-coverage cue. There is no measurement-details
-toggle; parked histories retain detailed evidence;
-one Check maintenance button opens the detailed maintenance screen. Red means
+with an explanation. The **Last odometer** card shows the observation date, elapsed
+time, and whether the reading is stale after 24 hours. The GPS gauges show
+**No GPS data yet** when measurements are unavailable. During a recording gap,
+the status reads **Recording · waiting for GPS**. **Check maintenance** and
+**Parked maintenance** appear above the gauges. Check maintenance opens
+**Maintenance pending**. Red means
 known work due, yellow means review needed (including missing coverage, unknown
 readings, unscheduled work or postponed original due work), and green means nothing
 due only when all evaluations are known and coverage is complete. A short text
 status accompanies each color. The current partial manual coverage prevents a
-blanket green status. Detailed counts stay on the maintenance screen. Records and
-maintenance remains the entry to histories and other parked management.
+blanket green status. Detailed counts stay on the maintenance screen. Parked maintenance opens the histories and other parked tasks.
 
 Settings persist device-local appearance (Follow system by default, Light, Dark)
 and preferred refuel entry (total paid and price per liter by default). Both color
@@ -57,16 +56,23 @@ chronological validation and atomic event/reading commits retain the fuel rules.
 Today's GPS distance and average use persisted local-day distance and eligible
 time, including measured stops and excluding gaps. No eligible pair/time is
 unavailable; a measured stopped pair can produce zero. Kilometers since refuel,
-last-refuel odometer, observation time and reading age remain separate owner
-odometer facts. Missing, stale, future and ambiguous fuel evidence retain explicit
-unavailable explanations. GPS cannot provide a missing owner reading.
+the last refuel odometer, and the latest confirmed owner reading remain separate
+facts. The **Last odometer** gauge shows the observation date even when stale and
+includes **Update odometer**. Missing, stale, future and ambiguous fuel evidence
+retain explicit unavailable explanations. GPS cannot provide a missing owner reading.
 
-Maintenance and pending work, ride history, fuel history/owner reading, motorcycle
-registration/checklist and settings are parked management routes. Navigation never
+**Parked maintenance** opens **Maintenance pending**, **Maintenance history**,
+**Ride history**, **Fuel history**, and **Motorcycle and checklist**.
+**Maintenance pending** includes due items. **Fuel history** shows the latest
+confirmed owner reading. Both the on-screen Back button and Android Back return
+from these screens to **Parked maintenance**. When opened from the dashboard's
+**Check maintenance** button, **Maintenance pending** returns to the dashboard.
+**Settings**
+contains **Setup and records** with local setup actions and notes. Navigation never
 ends or resets recording. Current mileage is unknown after 24 hours: historical
 as-of mileage can establish that a target was already reached, but an older
 below-threshold reading cannot establish current not-due. Calendar due branches
-remain independent. Maintenance shows the owner observation time and age, and
+remain independent. Maintenance displays the owner observation date, and
 manual coverage gaps remain visible. Original checklist provenance is summarized
 on rows with edition and full source metadata available under Source details.
 
@@ -78,7 +84,8 @@ to the registered bike. Registration edits, maintenance projections and commands
 retain transactional validation without loading raw GPS history. Parked routes
 stop dashboard polling; the small persistent recording status still refreshes.
 
-Ride history pages twenty distinct recorded local dates. Each date combines all
+Ride history shows twenty tappable daily cards per page with GPS distance, average
+speed and eligible tracking time. Each recorded local date combines all
 recording intervals and zone projections for that bike into one daily summary.
 Daily details use persisted day distance/eligible time, never whole-session totals
 for a cross-midnight interval. Speed events and gap starts page twenty rows,

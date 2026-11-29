@@ -22,7 +22,7 @@ fun RideHistoryScreen(repository: RideRepository, bike: String, back: () -> Unit
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var eventOffset by rememberSaveable(selected) { mutableIntStateOf(0) }
     var gapOffset by rememberSaveable(selected) { mutableIntStateOf(0) }
-    var rows by remember { mutableStateOf<List<String>>(emptyList()) }
+    var rows by remember { mutableStateOf<List<RideRepository.DailySummary>?>(null) }
     var detail by remember { mutableStateOf<RideRepository.DailySummary?>(null) }
     var events by remember { mutableStateOf<List<RideSample>>(emptyList()) }
     var gaps by remember { mutableStateOf<List<RideGap>>(emptyList()) }
@@ -40,19 +40,26 @@ fun RideHistoryScreen(repository: RideRepository, bike: String, back: () -> Unit
         } catch (_: Exception) { error = "Ride history unavailable. Saved records are retained; return and try again." }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = { if (selected != null) selected = null else back() }) { Text(if (selected == null) "Back to dashboard" else "Back to rides") }
+        TextButton(onClick = { if (selected != null) selected = null else back() }) { Text(if (selected == null) "Back to parked maintenance" else "Back to rides") }
         Text(if (selected == null) "Ride history" else "Daily tracking", style = MaterialTheme.typography.headlineMedium)
         Text("Parked management · read only")
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (selected == null) {
-            if (rows.isEmpty()) Text("No rides on this page.")
-            rows.forEach { date ->
-                OutlinedButton(onClick = { selected = date }, modifier = Modifier.fillMaxWidth()) {
-                    Text("${date} · Daily tracking")
+            val page = rows
+            if (page == null && error == null) Text("Opening ride history…")
+            if (page?.isEmpty() == true) Text("No rides on this page.")
+            page.orEmpty().forEach { day ->
+                Card(onClick = { selected = day.date }, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(java.time.LocalDate.parse(day.date).format(dayFormat), style = MaterialTheme.typography.titleMedium)
+                        Text("GPS distance: ${if (day.millis > 0) String.format(Locale.US, "%.3f km", day.meters / 1000) else "Unavailable"}")
+                        Text("Average speed: ${day.averageKmh?.let { String.format(Locale.US, "%.1f km/h", it) } ?: "Unavailable"}")
+                        Text("Tracked duration: ${if (day.millis > 0) durationText(day.millis) else "Unavailable"}")
+                    }
                 }
             }
-            if (offset > 0) TextButton(onClick = { offset = (offset - 20).coerceAtLeast(0) }) { Text("Newer rides") }
-            if (rows.size == 20) TextButton(onClick = { offset += 20 }) { Text("Older rides") }
+            if (offset > 0) TextButton(onClick = { rows = null; offset = (offset - 20).coerceAtLeast(0) }) { Text("Newer rides") }
+            if (page?.size == 20) TextButton(onClick = { rows = null; offset += 20 }) { Text("Older rides") }
         } else detail?.let { saved ->
             Text(saved.date, style = MaterialTheme.typography.titleLarge)
             Text("GPS distance: ${if (saved.millis > 0) String.format(Locale.US, "%.3f km", saved.meters / 1000) else "unavailable · no eligible pairs"}")
@@ -74,4 +81,15 @@ fun RideHistoryScreen(repository: RideRepository, bike: String, back: () -> Unit
             if (sourceDetails) Text("GPS evidence · recorded local-day allocations across all recording intervals. Gap details are grouped by their recorded start day.")
         }
     }
+}
+
+private val dayFormat = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+private fun durationText(millis: Long): String {
+    val seconds = millis / 1000
+    return buildList {
+        if (seconds >= 3600) add("${seconds / 3600} h")
+        if (seconds >= 60) add("${seconds / 60 % 60} min")
+        if (seconds < 60 || seconds % 60 != 0L) add("${seconds % 60} s")
+    }.joinToString(" ")
 }

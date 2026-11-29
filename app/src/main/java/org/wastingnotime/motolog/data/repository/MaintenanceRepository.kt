@@ -27,6 +27,98 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
         .filter { it.bikeId == bikeId }
         .sortedWith(compareByDescending<MaintenanceHistory> { it.performedDate }.thenBy { it.id })
 
+    fun historyPacks(bikeId: String): List<CompletedMaintenancePack> {
+        val snapshot = store.snapshot(includeRideEvidence = false)
+        val rows = snapshot.occurrences.filter { it.bikeId == bikeId }.associateBy { it.id }
+        val links = snapshot.satisfactions.groupBy { it.historyId }
+        val items = snapshot.histories.filter { it.bikeId == bikeId }.flatMap { history ->
+            val satisfied = links[history.id].orEmpty()
+            val linkedItems = satisfied.map { link ->
+                val row = rows.getValue(link.occurrenceId)
+                CompletedMaintenanceItem(history, link.originalKm, link.originalDate,
+                    packTarget(root(snapshot, row), link.effectiveKm, link.effectiveDate), row.changeReason == PRIOR_SERVICE_COMPLETION, occurrenceId = row.id)
+            }
+            val source = rows[history.occurrenceId]?.takeIf { it.state == OccurrenceState.COMPLETED }
+            if (linkedItems.isEmpty() || source != null && satisfied.none { it.occurrenceId == source.id }) {
+                linkedItems + CompletedMaintenanceItem(history, history.originalKm, history.originalDate,
+                    source?.let { packTarget(root(snapshot, it), history.effectiveKm, history.effectiveDate) }, occurrenceId = source?.id)
+            } else linkedItems
+        }
+        return items.groupBy { it.target ?: it.history.id }.values.map { group ->
+            CompletedMaintenancePack(group.first().target,
+                group.sortedWith(compareByDescending<CompletedMaintenanceItem> { it.history.performedDate }.thenBy { it.history.id }))
+        }.sortedByDescending { it.items.first().history.performedDate }
+    }
+
+    fun priorServices(bikeId: String, today: LocalDate): Map<String, List<MaintenanceHistory>> {
+        val snapshot = store.snapshot(includeRideEvidence = false)
+        val histories = snapshot.histories.filter {
+            it.bikeId == bikeId && it.certainty == Certainty.CONFIRMED
+        }.groupBy { it.kind to it.rule }
+        return outstanding(snapshot, bikeId)
+            .mapNotNull { row ->
+                val matches = histories[row.kind to row.rule].orEmpty().filter { history -> runCatching {
+                    validatePriorService(snapshot, row, history, today)
+                    calendarBaseline(snapshot, row)?.let { baseline ->
+                        val current = snapshot.anchors.filter { it.baselineId == baseline }.maxByOrNull { it.revision }
+                        if (current?.historyId != history.id)
+                            validateAnchorChoice(snapshot, baseline, history, current?.revision ?: 0, true)
+                    }
+                }.isSuccess }.sortedWith(compareByDescending<MaintenanceHistory> { it.performedDate }.thenBy { it.id })
+                if (matches.isEmpty()) null else row.id to matches
+            }.toMap()
+    }
+
+    internal fun calendarBaseline(snapshot: WriteBatch, row: MaintenanceOccurrence): String? =
+        obligation(snapshot, row)?.takeIf { it.branch == CALENDAR }?.baselineId
+
+    internal fun validatePriorService(snapshot: WriteBatch, row: MaintenanceOccurrence,
+        history: MaintenanceHistory, today: LocalDate) {
+        validateHistory(history, row.bikeId, row.rule)
+        require(history.kind == row.kind) { "Choose prior service of the same maintenance kind." }
+        val date = history.performedDate
+        require(date == null || LocalDate.parse(date) <= today) { "Prior service cannot be dated in the future." }
+        val sourceLinks = snapshot.satisfactions.filter { it.historyId == history.id }
+        val rows = snapshot.occurrences.associateBy { it.id }
+        val sourceTargets = sourceLinks.mapNotNull { link ->
+            val source = rows.getValue(link.occurrenceId)
+            source.takeIf { it.state == OccurrenceState.COMPLETED && it.changeReason != PRIOR_SERVICE_COMPLETION }
+                ?.let { packTarget(root(snapshot, it), link.effectiveKm, link.effectiveDate) }
+        } + listOfNotNull(rows[history.occurrenceId]?.takeIf { source ->
+            source.state == OccurrenceState.COMPLETED && sourceLinks.none { it.occurrenceId == source.id }
+        }?.let { packTarget(root(snapshot, it), history.effectiveKm, history.effectiveDate) })
+        require(sourceTargets.any { it != packTarget(snapshot, row) }) { "Choose service from another pack." }
+        val link = obligation(snapshot, row)
+        val originDate = (link?.anchorDateId ?: link?.anchorKmId)?.let { id ->
+            snapshot.histories.single { it.id == id }.performedDate
+        }
+        val wasInitiallyUnscheduled = row.kind == MaintenanceKind.PROGRAMMED && row.originalKm == null && row.originalDate == null
+        val targetKm = if (wasInitiallyUnscheduled) row.effectiveKm else row.originalKm
+        val targetDate = if (wasInitiallyUnscheduled) row.effectiveDate else row.originalDate
+        val reachesKm = targetKm?.let { history.odometerKm != null && history.odometerKm >= it } ?: false
+        val reachesDate = targetDate?.let { date != null && date >= it } ?: false
+        when (link?.branch) {
+            MILEAGE -> require(reachesKm) { "A future mileage mark cannot be satisfied early" }
+            CALENDAR -> {
+                require(originDate != null && date != null && date >= originDate) { "Service must follow the calendar anchor." }
+                if (!reachesDate) require(DueEvaluation.support(row.rule) == RuleSupport.OIL &&
+                    date > originDate && sourceLinks.any { satisfied ->
+                        val mileage = rows.getValue(satisfied.occurrenceId)
+                        val milestone = obligation(snapshot, mileage)
+                        milestone?.baselineId == link.baselineId && milestone.branch == MILEAGE &&
+                            satisfied.originalKm?.let { history.odometerKm != null && history.odometerKm >= it } == true
+                    }) { "An early calendar completion needs an oil change that satisfied a reached mileage target after the anchor." }
+            }
+            else -> require((originDate == null || date != null && date >= originDate) && (reachesKm || reachesDate)) {
+                "Prior service must qualify for the original target and follow its anchor."
+            }
+        }
+        calendarBaseline(snapshot, row)?.let { baseline ->
+            val item = registration.items(snapshot).single { it.baseline.id == baseline }
+            validateHistory(history, item.baseline.bikeId, item.effective)
+        }
+    }
+
     fun ownerReading(id: String?): OdometerReading? = id?.let { db.dao().reading(it) }
 
     fun operationApplied(operationId: String): Boolean = db.dao().operation(operationId) != null
@@ -145,8 +237,7 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
 
     fun view(snapshot: WriteBatch, bikeId: String, currentKm: Long?, today: LocalDate, mileageFresh: Boolean = true): MaintenanceView {
         val bike = snapshot.bikes.single { it.id == bikeId }
-        val open = snapshot.occurrences.filter { it.bikeId == bikeId && it.state != OccurrenceState.COMPLETED &&
-            snapshot.occurrences.none { child -> child.parentId == it.id } }
+        val open = outstanding(snapshot, bikeId)
         val work = open.map { row ->
             val link = obligation(snapshot, row)
             val support = DueEvaluation.support(row.rule)
@@ -166,12 +257,14 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
                 link?.takeIf { it.branch != MILEAGE }?.let { obligation ->
                     val current = snapshot.anchors.filter { it.baselineId == obligation.baselineId }.maxByOrNull { it.revision }?.historyId
                     current != null && current !in listOfNotNull(obligation.anchorKmId, obligation.anchorDateId)
-                } ?: false)
+                } ?: false, priorServiceUpdatesAnchor = link?.branch == CALENDAR)
         }
         val rules = registration.items(snapshot).filter { it.baseline.bikeId == bikeId }.map { item ->
             val support = if (item.effective.sourceKind == SourceKind.MANUAL && !bike.manualConfirmed)
                 RuleSupport.MANUAL_REVIEW else DueEvaluation.support(item.effective)
-            val currentAnchor = anchor(snapshot, item)
+            val latest = snapshot.anchors.filter { it.baselineId == item.baseline.id }.maxByOrNull { it.revision }
+            val latestService = latest?.let { selected -> snapshot.histories.single { it.id == selected.historyId } }
+            val currentAnchor = latestService?.takeIf { it.rule == item.effective }
             val pending = work.filter { it.groupId == item.baseline.id }
             val mileageTargets = pending.filter { obligation(snapshot, it.occurrence)?.branch == MILEAGE }
                 .mapNotNull { it.occurrence.effectiveKm }
@@ -192,7 +285,7 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
             val base = DueEvaluation.evaluate(targets, currentKm, today, review, mileageFresh)
             // Current recurrence uses one physical completion. Older adopted work is shown separately.
             RuleDue(item, support, base, currentAnchor?.id, pending,
-                snapshot.anchors.filter { it.baselineId == item.baseline.id }.maxOfOrNull { it.revision } ?: 0)
+                latest?.revision ?: 0, latestService)
         }
         return MaintenanceView(rules, work, FazerInventory.gaps, currentKm)
     }
@@ -230,9 +323,11 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
             val old = snapshot.histories.single { it.id == previous.historyId }
             val oldDate = old.performedDate
             val newDate = history.performedDate
-            if (oldDate != null && newDate != null && newDate != oldDate)
-                require(newDate > oldDate) { "Backdated service cannot replace a later anchor" }
-            else require(orderReconciled) { "Service order is uncertain; explicit owner reconciliation required" }
+            if (serviceOrderNeedsConfirmation(oldDate, newDate)) {
+                require(orderReconciled) { "Service order is uncertain; explicit owner reconciliation required" }
+            } else {
+                require(requireNotNull(newDate) > requireNotNull(oldDate)) { "Backdated service cannot replace a later anchor" }
+            }
         }
     }
 
@@ -255,6 +350,16 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
         require(history.certainty == Certainty.CONFIRMED && !history.anchorEvidence.isNullOrBlank()) {
             "Explicit confirmed qualifying action evidence required" }
     }
+    internal fun outstanding(snapshot: WriteBatch, bikeId: String): List<MaintenanceOccurrence> {
+        val parents = snapshot.occurrences.mapNotNull { it.parentId }.toSet()
+        return snapshot.occurrences.filter {
+            it.bikeId == bikeId && it.state != OccurrenceState.COMPLETED && it.id !in parents
+        }
+    }
+
+    internal fun packTarget(snapshot: WriteBatch, row: MaintenanceOccurrence) =
+        packTarget(root(snapshot, row), row.effectiveKm, row.effectiveDate)
+
     private fun root(snapshot: WriteBatch, row: MaintenanceOccurrence): MaintenanceOccurrence =
         row.parentId?.let { id -> root(snapshot, snapshot.occurrences.single { it.id == id }) } ?: row
     internal fun obligation(snapshot: WriteBatch, row: MaintenanceOccurrence): PreventiveObligation? =
@@ -270,7 +375,31 @@ class MaintenanceRepository(private val db: MotoLogDatabase) {
 data class AnchorChoice(val baselineId: String, val expectedRevision: Int, val orderReconciled: Boolean = false)
 data class ObligationSelection(val id: String, val revision: Int)
 data class PendingWork(val occurrence: MaintenanceOccurrence, val groupId: String,
-    val originally: DueResult, val effective: DueResult, val priorAnchorNeedsReconciliation: Boolean = false)
+    val originally: DueResult, val effective: DueResult, val priorAnchorNeedsReconciliation: Boolean = false,
+    val priorServiceUpdatesAnchor: Boolean = false) {
+    val pack: MaintenancePackTarget
+        get() = MaintenancePackTarget(occurrence.effectiveKm, occurrence.effectiveDate,
+            groupId.takeIf { occurrence.kind == MaintenanceKind.PROGRAMMED })
+}
 data class RuleDue(val item: ChecklistItem, val support: RuleSupport, val evaluation: DueResult,
-    val anchorHistoryId: String?, val pending: List<PendingWork>, val anchorRevision: Int = 0)
+    val anchorHistoryId: String?, val pending: List<PendingWork>, val anchorRevision: Int = 0,
+    val latestAnchor: MaintenanceHistory? = null)
 data class MaintenanceView(val rules: List<RuleDue>, val pending: List<PendingWork>, val coverage: String, val currentKm: Long? = null)
+
+data class MaintenancePackTarget(val km: Long?, val date: String?, val job: String?) {
+    val title: String get() = listOfNotNull(km?.let { "$it km" }, date).joinToString(" / ").ifEmpty { "Unscheduled" }
+}
+
+internal fun packTarget(row: MaintenanceOccurrence, km: Long? = row.effectiveKm, date: String? = row.effectiveDate) =
+    MaintenancePackTarget(km, date, row.id.takeIf { row.kind == MaintenanceKind.PROGRAMMED })
+
+data class CompletedMaintenanceItem(val history: MaintenanceHistory, val originalKm: Long?,
+    val originalDate: String?, val target: MaintenancePackTarget?, val priorService: Boolean = false,
+    val occurrenceId: String? = null)
+
+data class CompletedMaintenancePack(val target: MaintenancePackTarget?, val items: List<CompletedMaintenanceItem>)
+
+internal fun serviceOrderNeedsConfirmation(previousDate: String?, serviceDate: String?): Boolean =
+    previousDate == null || serviceDate == null || previousDate == serviceDate
+
+internal const val PRIOR_SERVICE_COMPLETION = "Covered by prior service"

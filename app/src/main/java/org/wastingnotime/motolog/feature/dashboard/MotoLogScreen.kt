@@ -29,7 +29,7 @@ import org.wastingnotime.motolog.data.repository.*
 import org.wastingnotime.motolog.domain.fuel.*
 import org.wastingnotime.motolog.domain.model.FuelMode
 import org.wastingnotime.motolog.domain.maintenance.*
-import org.wastingnotime.motolog.feature.common.observationText
+import org.wastingnotime.motolog.feature.common.ownerReadingAgeText
 import org.wastingnotime.motolog.feature.fuel.FuelScreen
 import org.wastingnotime.motolog.feature.maintenance.MaintenanceScreen
 import org.wastingnotime.motolog.feature.registration.RegistrationScreen
@@ -69,6 +69,14 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
     }
     val bike = saved?.bikes?.singleOrNull()
     val reading = saved?.readings?.filter { it.certainty == org.wastingnotime.motolog.domain.model.Certainty.CONFIRMED }?.maxByOrNull { it.observed!!.epochMillis }
+    var maintenanceParent by rememberSaveable { mutableStateOf("dashboard") }
+    val parent = when (route) {
+        "maintenance" -> maintenanceParent
+        "fuel", "rides", "maintenance-history", "registration" -> "records"
+        else -> "dashboard"
+    }
+    val backToParent = { route = parent }
+    val backLabel = if (parent == "records") "Back to parked maintenance" else "Back to dashboard"
     val home = { route = "dashboard" }
     val dark = when (preferences.appearance) { "Light" -> false; "Dark" -> true; else -> isSystemInDarkTheme() }
     val colors = if (dark) darkColorScheme(
@@ -100,17 +108,19 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                 if (route != "dashboard") RideStatusBar(runtime)
                 SnackbarHost(snackbars, modifier = if (snackbars.currentSnackbarData != null) Modifier.statusBarsPadding() else Modifier)
                 Box(Modifier.weight(1f)) {
-                    BackHandler(enabled = route != "dashboard") { home() }
+                    BackHandler(enabled = route != "dashboard", onBack = backToParent)
                     when {
-                        route == "registration" || saved != null && bike == null -> RegistrationScreen(registration, maintenance, fuel, runtime, home)
+                        route == "registration" || saved != null && bike == null -> RegistrationScreen(registration, back = backToParent.takeIf { route != "dashboard" }, backLabel = backLabel)
                         route == "quick-refuel" && bike != null -> FuelScreen(fuel, bike.id, "refuel", true, onSaved = { home(); scope.launch { snackbars.showSnackbar("Refuel saved") } }, back = home)
-                        route == "fuel" && bike != null -> FuelScreen(fuel, bike.id, back = home)
-                        route == "maintenance" && bike != null -> MaintenanceScreen(maintenance, bike.id, reading?.id, home)
-                        route == "rides" && bike != null -> RideHistoryScreen(runtime.repository, bike.id, home)
-                        route == "settings" -> Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            TextButton(onClick = home) { Text("Back to dashboard") }
-                            Text("Settings", style = MaterialTheme.typography.headlineMedium)
-                            Text("Parked management")
+                        route == "update-odometer" && bike != null -> FuelScreen(fuel, bike.id, "reading",
+                            onSaved = { home(); scope.launch { snackbars.showSnackbar("Odometer saved") } }, back = home)
+                        route == "fuel" && bike != null -> FuelScreen(fuel, bike.id, backLabel = backLabel, back = backToParent)
+                        route == "maintenance" && bike != null -> MaintenanceScreen(maintenance, bike.id, reading?.id,
+                            backLabel = backLabel, back = backToParent)
+                        route == "maintenance-history" && bike != null -> MaintenanceScreen(maintenance, bike.id, null,
+                            initialScreen = "history", backLabel = backLabel, back = backToParent)
+                        route == "rides" && bike != null -> RideHistoryScreen(runtime.repository, bike.id, backToParent)
+                        route == "settings" -> RegistrationScreen(registration, fuel = fuel, rides = runtime, back = home, setup = {
                             Text("Appearance", style = MaterialTheme.typography.titleLarge)
                             listOf("System", "Light", "Dark").forEach { choice ->
                                 OutlinedButton(onClick = { preferences.selectAppearance(choice) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -126,14 +136,12 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                             bike?.let { RideScreen(runtime, it.id, embedded = true, configurationOnly = true, back = home) }
                             Text("Display: English (US) · km · liters · km/h · BRL")
                             Text("Records are stored on this device and work offline.")
-                            OutlinedButton(onClick = { route = "registration" }) { Text("Motorcycle and checklist") }
-                        }
+                        })
                         route == "records" -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             TextButton(onClick = home) { Text("Back to dashboard") }
-                            Text("Records and maintenance", style = MaterialTheme.typography.headlineSmall)
-                            Text("Parked management")
-                            listOf("maintenance" to "Maintenance and pending work", "rides" to "Ride history", "fuel" to "Fuel history and owner reading", "registration" to "Motorcycle and checklist").forEach { (destination, label) ->
-                                OutlinedButton(onClick = { route = destination }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(label) }
+                            Text("Parked maintenance", style = MaterialTheme.typography.headlineSmall)
+                            listOf("maintenance" to "Maintenance pending", "maintenance-history" to "Maintenance history", "rides" to "Ride history", "fuel" to "Fuel history", "registration" to "Motorcycle and checklist").forEach { (destination, label) ->
+                                OutlinedButton(onClick = { maintenanceParent = "records"; route = destination }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(label) }
                             }
                         }
                         else -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,6 +154,8 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                                 if (saved == null) Text("Opening local records…")
                                 bike?.let {
                                     val status = FuelProjection.evaluate(it.id, saved!!.fuels, saved!!.readings, now)
+                                    MaintenanceButton(maintenanceIndicator(due), dark) { maintenanceParent = "dashboard"; route = "maintenance" }
+                                    OutlinedButton(onClick = { route = "records" }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Parked maintenance") }
                                     DashboardMetrics(listOf(
                                         DashboardMetric("GPS distance today", ride?.takeIf { it.millis > 0 }?.let { String.format(Locale.US, "%.1f km", it.meters / 1000) }
                                             ?: "Unavailable · No GPS data yet", "dashboard-distance"),
@@ -154,13 +164,16 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
                                         DashboardMetric("Kilometers since refuel", status.kilometersSince?.let { km -> "$km km" }
                                             ?: "Unavailable · ${fuelUnavailableLabel(status.unavailable!!)}", "dashboard-fuel"),
                                         DashboardMetric("Last refuel odometer", status.refuelReading?.kilometers?.let { km -> "$km km" }
-                                            ?: "Unavailable", "dashboard-last-refuel")
+                                            ?: "Unavailable", "dashboard-last-refuel"),
+                                        DashboardMetric("Last odometer", status.current?.kilometers?.let { km -> "$km km" }
+                                            ?: "Unavailable", "dashboard-last-odometer",
+                                            status.current?.observed?.let { observed ->
+                                                java.time.Instant.ofEpochMilli(observed.epochMillis)
+                                                    .atZone(java.time.ZoneId.of(observed.zoneId)).toLocalDate()
+                                                    .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
+                                            }, readingAge = status.currentAgeMillis?.let(::ownerReadingAgeText),
+                                            update = { route = "update-odometer" })
                                     ))
-                                    Text(org.wastingnotime.motolog.feature.common.ownerReadingAgeText(status.currentAgeMillis),
-                                        modifier = Modifier.testTag("dashboard-reading"))
-                                    Text("GPS estimates · partial coverage", style = MaterialTheme.typography.bodySmall)
-                                    MaintenanceButton(maintenanceIndicator(due), dark) { route = "maintenance" }
-                                    OutlinedButton(onClick = { route = "records" }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Records and maintenance") }
                                     Spacer(Modifier.height(24.dp))
                                 }
                             }
@@ -181,7 +194,8 @@ fun MotoLogScreen(registration: RegistrationRepository, maintenance: Maintenance
     }
 }
 
-private data class DashboardMetric(val label: String, val value: String, val tag: String)
+private data class DashboardMetric(val label: String, val value: String, val tag: String,
+    val observedDate: String? = null, val readingAge: String? = null, val update: (() -> Unit)? = null)
 
 @Composable
 private fun DashboardMetrics(metrics: List<DashboardMetric>) {
@@ -219,6 +233,11 @@ private fun Metric(metric: DashboardMetric, modifier: Modifier) {
                 style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, fontWeight = FontWeight.Bold),
                 modifier = Modifier.testTag(metric.tag))
             if (metric.value.startsWith("Unavailable")) Text(metric.value.removePrefix("Unavailable · "), style = MaterialTheme.typography.bodyMedium)
+            metric.observedDate?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            metric.readingAge?.let {
+                Text(it, modifier = Modifier.testTag("dashboard-reading"), style = MaterialTheme.typography.bodyMedium)
+            }
+            metric.update?.let { TextButton(onClick = it) { Text("Update odometer") } }
         }
     }
 }
@@ -243,10 +262,10 @@ private fun MaintenanceButton(status: MaintenanceIndicator, dark: Boolean, open:
         MaintenanceIndicator.REVIEW -> if (dark) Color(0xFFFFE69B) else Color(0xFF514000)
         MaintenanceIndicator.CURRENT -> if (dark) Color(0xFFD4F8E9) else Color(0xFF102F30)
     }
-    Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("dashboard-maintenance"),
+    Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("dashboard-maintenance"),
         colors = ButtonDefaults.buttonColors(containerColor = background, contentColor = foreground)) {
         Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-            Text("Check maintenance", style = MaterialTheme.typography.titleMedium)
+            Text("Check maintenance", style = MaterialTheme.typography.labelLarge)
             Text(status.label, style = MaterialTheme.typography.bodyMedium)
         }
     }

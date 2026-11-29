@@ -18,7 +18,6 @@ import kotlinx.coroutines.withContext
 import org.wastingnotime.motolog.data.local.*
 import org.wastingnotime.motolog.data.repository.*
 import org.wastingnotime.motolog.domain.maintenance.FazerInventory
-import org.wastingnotime.motolog.feature.maintenance.MaintenanceScreen
 import org.wastingnotime.motolog.feature.fuel.FuelScreen
 import org.wastingnotime.motolog.domain.model.*
 import java.util.UUID
@@ -26,8 +25,9 @@ import org.wastingnotime.motolog.feature.common.ObservationInput
 import org.wastingnotime.motolog.domain.ride.observationAt
 
 @Composable
-fun RegistrationScreen(repository: RegistrationRepository, maintenance: MaintenanceRepository? = null,
-    fuel: FuelRepository? = null, rides: org.wastingnotime.motolog.feature.ride.RideRuntime? = null, back: (() -> Unit)? = null) {
+fun RegistrationScreen(repository: RegistrationRepository,
+    fuel: FuelRepository? = null, rides: org.wastingnotime.motolog.feature.ride.RideRuntime? = null, back: (() -> Unit)? = null,
+    backLabel: String = "Back to dashboard", setup: (@Composable () -> Unit)? = null) {
     var snapshot by remember { mutableStateOf<WriteBatch?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -44,37 +44,46 @@ fun RegistrationScreen(repository: RegistrationRepository, maintenance: Maintena
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { command() }
-                screen = "home"; selected = null; reload++
+                screen = if (screen == "entry") "setup" else "home"
+                selected = null
+                reload++
             } catch (exception: Exception) {
                 error = if (exception is IllegalArgumentException) exception.message ?: "Check entered values."
                     else "Could not save. Reload and check for an existing entry before retrying."
             } finally { busy = false }
         }
     }
-    if (screen == "maintenance" && maintenance != null && snapshot?.bikes?.isNotEmpty() == true) {
-        val saved = snapshot!!
-        val reading = saved.readings.filter { it.certainty == Certainty.CONFIRMED }.maxByOrNull { it.observed!!.epochMillis }
-        MaintenanceScreen(maintenance, saved.bikes.single().id, reading?.id) {
-            screen = "home"; reload++
+    val backWithinSection: () -> Unit = {
+        screen = when (screen) {
+            "entry", "rides", "fuel" -> "setup"
+            else -> "home"
         }
-        return
+        error = null
+        reload++
+    }
+    androidx.activity.compose.BackHandler(enabled = screen != "home" || busy) {
+        if (!busy) backWithinSection()
     }
     if (screen == "rides" && rides != null && snapshot?.bikes?.isNotEmpty() == true) {
-        org.wastingnotime.motolog.feature.ride.RideScreen(rides, snapshot!!.bikes.single().id) { screen = "home"; reload++ }
+        org.wastingnotime.motolog.feature.ride.RideScreen(rides, snapshot!!.bikes.single().id, backLabel = "Back to setup and records", back = backWithinSection)
         return
     }
     if (screen == "fuel" && fuel != null && snapshot?.bikes?.isNotEmpty() == true) {
-        FuelScreen(fuel, snapshot!!.bikes.single().id) { screen = "home"; reload++ }
+        FuelScreen(fuel, snapshot!!.bikes.single().id, backLabel = "Back to setup and records", back = backWithinSection)
         return
     }
+    val scroll = rememberScrollState()
+    LaunchedEffect(screen) { scroll.scrollTo(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(8.dp))
-                back?.let { TextButton(onClick = it) { Text("Back to dashboard") } }
-                Text("MotoLog", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text("One bike. Your records, offline.", style = MaterialTheme.typography.bodyLarge)
+                if (screen == "home") back?.let { TextButton(onClick = it) {
+                    Text(backLabel)
+                } }
+                if (setup == null) Text(if (snapshot?.bikes?.isNotEmpty() == true) "Motorcycle and checklist" else "MotoLog",
+                    style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("error")) }
                 val saved = snapshot
                 if (saved == null) Text("Opening local records…")
@@ -84,7 +93,13 @@ fun RegistrationScreen(repository: RegistrationRepository, maintenance: Maintena
                     } }
                 } else {
                     val bike = saved.bikes.single()
-                    if (screen != "home") TextButton(enabled = !busy, onClick = { screen = "home"; error = null }) { Text("Back to checklist") }
+                    if (screen != "home") TextButton(enabled = !busy, onClick = backWithinSection) {
+                        Text(when (screen) {
+                            "setup" -> "Back to Settings"
+                            "entry" -> "Back to setup and records"
+                            else -> "Back to checklist"
+                        })
+                    }
                     when (screen) {
                         "edit" -> {
                             val item = repository.items(saved).find { it.baseline.id == selected }
@@ -93,20 +108,16 @@ fun RegistrationScreen(repository: RegistrationRepository, maintenance: Maintena
                                 else repository.editItem(item.baseline.id, item.revision, values, System.currentTimeMillis())
                             } }
                         }
-                        "entry" -> EntryForm(bike.id, repository.items(saved), repository, busy) { preview, duplicates ->
-                            runCommand { repository.confirm(preview, duplicates, System.currentTimeMillis()) }
+                        "entry" -> {
+                            Text("Local setup entry", style = MaterialTheme.typography.headlineMedium)
+                            EntryForm(bike.id, repository.items(saved), repository, busy) { preview, duplicates ->
+                                runCommand { repository.confirm(preview, duplicates, System.currentTimeMillis()) }
+                            }
                         }
-                        else -> {
+                        "setup" -> {
+                            Text("Setup and records", style = MaterialTheme.typography.headlineMedium)
                             if (rides != null) Button(onClick = { screen = "rides" },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Manual ride recording") }
-                            Text("Fazer YS250 · BlueFlex · BR · model 2017", style = MaterialTheme.typography.titleLarge)
-                            Text("Manufacture year: ${bike.manufactureYear ?: "unknown"}")
-                            if (!bike.manualConfirmed) {
-                                Text("Manual applicability unconfirmed. No manual schedules seeded.")
-                                MatchForm(bike.manufactureYear, busy) { year -> runCommand {
-                                    repository.confirmManual(bike.id, year, System.currentTimeMillis())
-                                } }
-                            } else Text("Manual match confirmed on this device", color = MaterialTheme.colorScheme.primary)
                             val reading = saved.readings.filter { it.certainty == Certainty.CONFIRMED }
                                 .maxByOrNull { it.observed!!.epochMillis }
                             Text(if (reading == null) "Owner odometer: unknown. Add a reading when available."
@@ -114,30 +125,8 @@ fun RegistrationScreen(repository: RegistrationRepository, maintenance: Maintena
                             Text("Prior service: ${saved.histories.size} reviewed records. Missing history and anchors remain unknown.")
                             if (fuel != null) Button(onClick = { screen = "fuel" },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Refuel and owner odometer") }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !busy, onClick = { screen = "entry" }) { Text("Local setup entry") }
-                                OutlinedButton(enabled = !busy, onClick = { selected = null; screen = "edit" }) { Text("Add item") }
-                            }
+                            OutlinedButton(enabled = !busy, onClick = { screen = "entry" }) { Text("Local setup entry") }
                             TextButton(enabled = !busy, onClick = { error = null; reload++ }) { Text("Reload local records") }
-                            Text("Checklist", style = MaterialTheme.typography.headlineSmall)
-                            Text(FazerInventory.gaps, modifier = Modifier.testTag("coverage-gaps"))
-                            if (maintenance != null) OutlinedButton(onClick = { screen = "maintenance" }) { Text("Maintenance due and pending") }
-                            Text("Review due targets separately; missing anchors and partial coverage remain visible.")
-                            repository.items(saved).forEach { item ->
-                                Card(Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("${item.label} · ${item.effective.action} ${item.effective.component}", style = MaterialTheme.typography.titleMedium)
-                                        Text(scheduleText(item.effective))
-                                        item.effective.coverageNote?.let { Text(it) }
-                                        var sourceDetails by remember(item.baseline.id) { mutableStateOf(false) }
-                                        Text("Source: ${item.label} · ${item.effective.locator ?: "Owner"}")
-                                        TextButton(modifier = Modifier.testTag("source-${item.baseline.id}"), onClick = { sourceDetails = !sourceDetails }) { Text("Source details") }
-                                        if (sourceDetails) Text("Source: ${if (item.override != null) "Owner override; original source retained\n" else ""}${item.source}", style = MaterialTheme.typography.bodySmall)
-                                        if (sourceDetails && item.override != null) Text("Original baseline: ${item.baseline.rule.action} ${item.baseline.rule.component}\n${scheduleText(item.baseline.rule)}\n${item.baseline.rule.coverageNote.orEmpty()}", style = MaterialTheme.typography.bodySmall)
-                                        TextButton(enabled = !busy, onClick = { selected = item.baseline.id; screen = "edit" }) { Text("Edit ${item.baseline.rule.component}") }
-                                    }
-                                }
-                            }
                             val programmed = saved.occurrences.filter { it.kind == MaintenanceKind.PROGRAMMED &&
                                 it.state != OccurrenceState.COMPLETED && saved.occurrences.none { child -> child.parentId == it.id } }
                             if (programmed.isNotEmpty()) Text("Open programmed work", style = MaterialTheme.typography.titleLarge)
@@ -146,6 +135,43 @@ fun RegistrationScreen(repository: RegistrationRepository, maintenance: Maintena
                             }
                             if (saved.importRows.isNotEmpty()) Text("Local setup notes", style = MaterialTheme.typography.titleLarge)
                             saved.importRows.forEach { Text("${it.certainty}: ${it.sourceNote}") }
+                        }
+                        else -> if (setup != null) {
+                            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+                            OutlinedButton(onClick = { screen = "setup" },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Setup and records") }
+                            setup()
+                        } else {
+                            Text("Fazer YS250 · BlueFlex · BR · model 2017", style = MaterialTheme.typography.titleLarge)
+                            Text("Manufacture year: ${bike.manufactureYear ?: "unknown"}")
+                            if (!bike.manualConfirmed) {
+                                Text("Manual applicability unconfirmed. No manual schedules seeded.")
+                                MatchForm(bike.manufactureYear, busy) { year -> runCommand {
+                                    repository.confirmManual(bike.id, year, System.currentTimeMillis())
+                                } }
+                            } else Text("Manual match confirmed on this device", color = MaterialTheme.colorScheme.primary)
+                            Text("Checklist", style = MaterialTheme.typography.headlineSmall)
+                            OutlinedButton(enabled = !busy, onClick = { selected = null; screen = "edit" }) { Text("Add item") }
+                            Text("Verified manual coverage is partial.", modifier = Modifier.testTag("coverage-gaps"))
+                            var showCoverage by rememberSaveable { mutableStateOf(false) }
+                            TextButton(onClick = { showCoverage = !showCoverage }) { Text("Coverage details") }
+                            if (showCoverage) Text(FazerInventory.gaps)
+                            repository.items(saved).forEach { item ->
+                                Card(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("${item.effective.action} ${item.effective.component}", style = MaterialTheme.typography.titleMedium)
+                                        if (item.label == "Custom") Text("Custom")
+                                        Text(scheduleText(item.effective))
+                                        var sourceDetails by remember(item.baseline.id) { mutableStateOf(false) }
+                                        TextButton(modifier = Modifier.testTag("source-${item.baseline.id}"), onClick = { sourceDetails = !sourceDetails }) { Text("Source details") }
+                                        if (sourceDetails) item.effective.coverageNote?.let { Text(it) }
+                                        if (sourceDetails) Text("Source: ${if (item.override != null) "Owner override; original source retained\n" else ""}${item.source}", style = MaterialTheme.typography.bodySmall)
+                                        if (sourceDetails && item.override != null) Text("Original baseline: ${item.baseline.rule.action} ${item.baseline.rule.component}\n${scheduleText(item.baseline.rule)}\n${item.baseline.rule.coverageNote.orEmpty()}", style = MaterialTheme.typography.bodySmall)
+                                        TextButton(enabled = !busy, onClick = { selected = item.baseline.id; screen = "edit" }) { Text("Edit ${item.baseline.rule.component}") }
+                                    }
+                                }
+                            }
+
                         }
                     }
                 }

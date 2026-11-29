@@ -1,9 +1,10 @@
 # Refueling and owner odometer
 
 The offline fuel flow implements the accepted [fuel decisions](decisions.md#fuel-odometer-and-freshness).
-Open **Refuel and owner odometer** from the registered-bike checklist. Use the
-large **New refuel** and **Update odometer** controls while safely stopped.
-There is no GPS-derived motorcycle odometer.
+Open **Fuel history** from **Parked maintenance**. To reach the same screen
+from **Settings**, open **Setup and records** and select **Refuel and owner odometer**.
+The history shows the latest confirmed odometer and observation date. **New refuel**
+follows the list. Use **Update odometer** on the dashboard for a standalone reading.
 
 ## Entry and decimal facts
 
@@ -28,9 +29,8 @@ The existing schema stores the normalized exact operands and mode. Changing
 mode clears its quantity and requires review. Every form edit invalidates the
 reviewed values until reviewed again. Numeric fields advance with Next; odometer Done hides the keyboard and
 moves focus to the existing Review button; it never invokes Review or saves.
-The read-only history distinguishes total
-paid from price per liter, shows the recorded motorcycle odometer and observation,
-and exposes the exact normalized operands, mode, receipt timestamp and derivation.
+The read-only history shows the observation, recorded odometer, total paid,
+liters and price per liter. Exact operands and source metadata remain in storage.
 
 Price-per-liter entry uses a digits-only mask with three fractional places and
 an R$ prefix: typing `6893` displays `R$6.893`; `10123` displays `R$10.123`.
@@ -77,10 +77,8 @@ as the latest. The last recorded refuel odometer remains separately visible.
 Kilometers since refuel is current confirmed owner km minus latest refuel km only
 when the reading is at/after the refuel, the sequence is nondecreasing and
 unambiguous, and the current reading is no more than 24 hours old. Exactly 24 hours
-is fresh; one millisecond beyond is stale. The fuel screen shows observed-at and
-age and reevaluates freshness every second while open. Missing, future, stale,
-ambiguous and unusable evidence have explicit unavailable reasons and an
-**Update odometer** path. Uncertain/unknown history cannot advance current mileage.
+is fresh; one millisecond beyond is stale. The dashboard shows reading age, unavailable explanations and the
+**Update odometer** action. Uncertain/unknown history cannot advance current mileage.
 GPS samples are absent from the projection's inputs and cannot fill missing data.
 
 ## Verification

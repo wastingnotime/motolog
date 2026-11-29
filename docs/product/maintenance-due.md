@@ -43,7 +43,7 @@ key, immutable rule/source snapshot, original/effective targets and optional
 anchor history link. Template edits affect new selections prospectively. Old
 pending work, including retired revisions/actions, remains visible. Related
 obligations share the baseline work group but keep separate identities; the UI
-shows one work group and all its open targets. Programmed work has its own
+groups open preventive work by effective mileage and date. Programmed work has its own
 identity and optional targets; no target means open/unscheduled, never
 completed. Carried remainders retain a parent link; a postponed parent with a
 linked remainder is represented by that remainder, not a second copy of the same
@@ -84,7 +84,7 @@ due.
 Oil has a separate six-calendar-month branch, anchored only by explicitly
 qualified oil completion dates. An unknown calendar origin remains unknown while
 mileage continues to evaluate. The time obligation and mileage obligations are
-shown in the same work group. Filter has no calendar branch. Completion may
+linked to the same oil work group internally and shown under their respective targets. Filter has no calendar branch. Completion may
 explicitly satisfy both branches with the same performed action when mileage
 wins first, including the old calendar reminder before its deadline. This requires
 explicitly selecting that calendar obligation and the corresponding reached oil
@@ -156,10 +156,15 @@ after restart. No physical-owner validation is claimed by emulator checks.
 
 ## Atomic checklist outcomes and programmed jobs
 
-The owner explicitly selects open targets to form a checklist, then marks all,
-some or none as performed. Targets for one physical action with the same source
+The owner reviews one pending pack at a time and checks newly performed items or
+selects qualifying prior service. Unchecked items keep their targets unless the
+owner chooses to postpone the remainder. **Postpone pack** reschedules all
+outstanding items in the pack. Targets for one physical action with the same source
 snapshot can be selected together; different actions get separate immutable
-history rows. `ChecklistOutcome` commits all histories, satisfaction snapshots,
+history rows. The review summarizes performed, covered, postponed, and unchanged
+items before saving. Service order needs explicit confirmation when the selected
+anchor replacement and the previous anchor have equal or missing dates.
+`ChecklistOutcome` commits all histories, satisfaction snapshots,
 optional `AnchorChoice` admissions, occurrence changes, revision audits and
 remainders in one Room transaction under one stable operation ID. Its receipt
 fingerprints the full command before inspecting mutable rows. Exact retries
@@ -169,7 +174,8 @@ The receipt time and evaluation day do not change owner intent on retry.
 
 Full completion closes only selected outstanding occurrences. Full postponement
 updates every selected occurrence's effective targets and writes no history.
-Partial completion records the performed actions and creates exactly one child
+Partial completion with explicit postponement records performed actions and links
+to prior service, then creates exactly one child
 for each remaining selected occurrence. Each parent retains its pre-carry target
 and audit; the child retains the original target, immutable rule/source snapshot,
 kind and parent link with the newly chosen effective target. Only the leaf is
@@ -196,10 +202,24 @@ needed for ordinary jobs. Initial scheduling may intentionally set an already
 reached target; postponement must advance it. No maintenance command reads or
 changes rides, permissions or tracking availability.
 
-**Completed maintenance history** is read-only, ordered newest performed date
-first with unknown dates last. It displays action, owner odometer, qualifying
-evidence, targets and source/revision snapshots. Multiple obligations satisfied
-by one physical action retain separate immutable satisfaction target snapshots.
+Prior-service reuse links an existing confirmed service record from another pack
+to a matching outstanding action and rule snapshot. A fixed mileage mark requires
+the recorded service odometer to reach the original target. A matching oil change
+that satisfied a reached mileage mark after the calendar anchor can cover the
+calendar reminder. Anchor revisions and service order are checked at save time,
+and the next calendar reminder uses the actual oil-change date. A fully covered
+pack can be confirmed from the linked records. **Open maintenance history**
+shows the service records, and **Back to pack review** returns to the selection.
+Reuse creates no additional performed-service record.
+
+**Maintenance history** groups completed preventive work by the
+effective target at completion across visits, ordered by the latest actual
+service date in each pack. Each item shows its action and service date, with
+**Details** available on demand. Item details show the actual date, original target,
+owner odometer, evidence and source/revision snapshot, including when earlier
+service covered the item. Programmed jobs each have their own pack. Corrective
+service is entered here, and its records and older entries without a known pack
+appear individually. **Back to maintenance history** returns from corrective service.
 Connected tests exercise whole-checklist all/none/some outcomes, late-write
 rollback, retry after subsequent actions, concurrent requests, carried work across
 edits, ordinary UI scheduling and process-separated restart. The oil OR regression

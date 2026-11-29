@@ -15,6 +15,11 @@ import org.wastingnotime.motolog.feature.registration.RegistrationScreen
 class FuelFlowTest {
     @get:Rule val compose = createComposeRule()
     private fun click(text: String) { compose.onNodeWithText(text).performScrollTo().performClick() }
+    private fun historyItem(text: String): SemanticsNodeInteraction {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("fuel-history").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("fuel-history").performScrollToNode(hasText(text))
+        return compose.onNodeWithText(text)
+    }
     private fun enter(label: String, text: String) {
         val field = compose.onNodeWithText(label)
         field.performScrollTo().performTextReplacement(text)
@@ -101,12 +106,15 @@ class FuelFlowTest {
             val repository = FuelRepository(db)
             registration.register("bike", null, false, null, System.currentTimeMillis())
             val restore = StateRestorationTester(compose)
-            restore.setContent { RegistrationScreen(registration, fuel = repository) }
+            restore.setContent { RegistrationScreen(registration, fuel = repository, setup = {}) }
+            waitFor("Setup and records")
+            click("Setup and records")
             waitFor("Refuel and owner odometer")
             click("Refuel and owner odometer")
-            waitFor("New refuel")
-            compose.onNodeWithTag("fuel-distance").assertTextContains("unavailable", substring = true)
-            click("New refuel")
+            waitFor("Owner odometer")
+            historyItem("No odometer reading yet").assertIsDisplayed()
+            historyItem("No refuel recorded.").assertIsDisplayed()
+            historyItem("New refuel").performClick()
             click("Enter liters instead")
             enter("Total paid BRL", "100.001")
             // The keyboard action moves focus only; even invalid input is reviewed only by a tap.
@@ -122,9 +130,9 @@ class FuelFlowTest {
             compose.onNodeWithTag("fuel-review").performScrollTo().assertTextContains("Price per liter: BRL 5.000/L", substring = true)
             restore.emulateSavedInstanceStateRestore()
             click("Save refuel")
-            waitFor("New refuel")
+            historyItem("Recorded odometer: 100 km").assertIsDisplayed()
             assertEquals(1, repository.snapshot().fuels.size)
-            click("New refuel")
+            historyItem("New refuel").performClick()
             click("Enter liters instead")
             enter("Total paid BRL", "100.00"); enter("Liters", "20")
             enter("Recorded owner odometer km", "110"); observation(5)
@@ -143,21 +151,16 @@ class FuelFlowTest {
             enter("Recorded owner odometer km", "111")
             compose.onNodeWithText("Save refuel").assertDoesNotExist()
             enter("Recorded owner odometer km", "110"); click("Review refuel"); click("Save refuel")
-            waitFor("New refuel")
-            click("Update odometer")
-            enter("Recorded owner odometer km", "120"); observation(1)
-            click("Review owner reading"); click("Save owner reading")
-            waitFor("New refuel")
-            waitFor("Kilometers since refuel: 10 km")
-            compose.onNodeWithTag("fuel-distance").assertTextEquals("Kilometers since refuel: 10 km")
-            compose.onNodeWithText("Last refuel odometer: 110 km").assertExists()
-            click("Refuel history")
-            listOf("Recorded odometer: 110 km", "Liters: 16.667 L", "Price per liter: BRL 6.000/L",
-                "Entered mode: Total paid + price per liter").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
-            compose.onNodeWithText("Recorded odometer: 100 km").performScrollTo().assertIsDisplayed()
+            historyItem("Recorded odometer: 110 km").assertIsDisplayed()
+            compose.onAllNodesWithText("Total paid: BRL 100.00")[0].assertExists()
+            listOf("Liters: 16.667 L", "Price per liter: BRL 6.000/L").forEach {
+                historyItem(it).assertIsDisplayed()
+            }
+            historyItem("Recorded odometer: 100 km").assertIsDisplayed()
+            historyItem("New refuel").assertIsDisplayed()
+            compose.onNodeWithText("Update odometer").assertDoesNotExist()
             assertEquals(2, repository.snapshot().fuels.size)
-            assertEquals(3, repository.snapshot().readings.size)
-            assertEquals(1, compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size)
+            assertEquals(2, repository.snapshot().readings.size)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 }

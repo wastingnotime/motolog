@@ -267,6 +267,99 @@ class MaintenanceOutcomeTest {
         assertEquals(2, store.snapshot().anchors.maxOf { it.revision })
     }
 
+    @Test fun mixedPackReusesMileageServiceAndRollsBackAllEffectsBeforeRetry() {
+        val oil = marks().single { it.rule.component == "Engine oil" }
+        val baseline = store.snapshot().obligations.single { it.occurrenceId == oil.id }.baselineId
+        val origin = MaintenanceHistory("origin", "bike", null, oil.rule, null, null, null, null,
+            "2026-01-01", "UTC", 15_000, Certainty.CONFIRMED, null, null, "Synthetic origin",
+            "Synthetic oil change", null, "Confirmed synthetic service", now)
+        store.write("origin", WriteBatch(histories = listOf(origin)), now)
+        repo.qualifyAnchor("origin-anchor", baseline, origin.id, 0, false, now)
+        repo.refresh("bike", "reading", today, now)
+        val mileage = finish(listOf(oil), listOf(oil)).let { outcome ->
+            outcome.copy(performed = outcome.performed.map { it.copy(details = details(oil, "2026-05-01")) })
+        }
+        apply("mileage", mileage)
+        val history = store.snapshot().histories.single { it.occurrenceId == oil.id }
+        val calendar = visible().single { it.rule == oil.rule && it.originalDate != null }
+        val future = visible().single { it.rule == oil.rule && it.originalKm == 25_000L }
+        val matches = repo.priorServices("bike", today)
+        assertEquals(listOf(history), matches[calendar.id])
+        assertNull(matches[future.id])
+        val invalid = ChecklistOutcome(selection(listOf(future)), emptyList(),
+            priorServices = listOf(PriorServiceSelection(future.id, history.id)))
+        assertThrows(IllegalArgumentException::class.java) { apply("future-reuse", invalid) }
+
+        val extra = listOf("belt", "chain").map { part ->
+            calendar.copy(id = part, rule = RuleValues("Inspect", part, SourceKind.CUSTOM))
+        }
+        store.write("extra", WriteBatch(occurrences = extra), now)
+        val mixed = finish(listOf(calendar) + extra, extra.take(1), WorkTarget(date = "2026-11-01"))
+            .copy(priorServices = listOf(PriorServiceSelection(calendar.id, history.id, 1)), packScoped = true)
+        val before = store.snapshot()
+        assertThrows(IllegalArgumentException::class.java) {
+            apply("stale-anchor", mixed.copy(priorServices = listOf(PriorServiceSelection(calendar.id, history.id, 0))))
+        }
+        assertEquals(before, store.snapshot())
+        failReceipt("mixed")
+        assertThrows(Exception::class.java) { apply("mixed", mixed) }
+        assertEquals(before, store.snapshot())
+        assertFalse(repo.operationApplied("mixed"))
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_outcome")
+        reopen()
+        assertTrue(apply("mixed", mixed))
+        reopen()
+        assertFalse(apply("mixed", mixed))
+        val after = store.snapshot()
+        assertEquals(before.histories.size + 1, after.histories.size)
+        assertEquals(history.id, after.satisfactions.single { it.occurrenceId == calendar.id }.historyId)
+        assertEquals("2026-11-01", visible().single { it.parentId == extra.last().id }.effectiveDate)
+        assertEquals("2026-11-01", repo.refresh("bike", "reading", today, now).rules.single {
+            it.item.baseline.id == baseline }.pending.single { it.occurrence.originalDate != null }.occurrence.originalDate)
+        val cards = repo.historyPacks("bike")
+        val calendarCard = cards.single { it.target?.date == calendar.effectiveDate }
+        assertEquals(2, calendarCard.items.size)
+        assertEquals("2026-05-01", calendarCard.items.single { it.priorService }.history.performedDate)
+        assertEquals(origin, cards.single { it.target == null }.items.single().history)
+    }
+
+    @Test fun sameEffectiveTargetGroupsSeparateVisitsAndPostponedTargetsKeepOriginalDetails() {
+        val (first, second) = marks()
+        assertTrue(apply("first-visit", finish(marks(), listOf(first)).copy(packScoped = true)))
+        assertEquals(second, visible().single { it.id == second.id })
+        assertTrue(apply("second-visit", finish(listOf(second), listOf(second)).copy(packScoped = true)))
+        assertEquals(2, repo.historyPacks("bike").single { it.target?.km == 20_000L }.items.size)
+
+        val future = visible().single { it.originalKm == 25_000L }
+        apply("postpone-future", finish(listOf(future), emptyList(), WorkTarget(km = 27_000)))
+        val moved = visible().single { it.id == future.id }
+        val outcome = finish(listOf(moved), listOf(moved)).let { command ->
+            command.copy(performed = command.performed.map { it.copy(details = it.details.copy(odometerKm = 27_100)) })
+        }
+        apply("perform-postponed", outcome)
+        val card = repo.historyPacks("bike").single { it.target?.km == 27_000L }
+        assertEquals(25_000L, card.items.single().originalKm)
+    }
+
+    @Test fun matchingScheduledJobsReuseServiceButKeepDistinctHistoryCards() {
+        listOf("source", "matching", "future").forEach { id ->
+            repo.createProgrammedJob(id, "bike", "Inspect", "Synthetic wiring",
+                WorkTarget(if (id == "future") 22_000 else 20_000), false, now)
+        }
+        val source = visible().single { it.id == "job:source" }
+        val matching = visible().single { it.id == "job:matching" }
+        apply("perform-source", finish(listOf(source), listOf(source)).copy(packScoped = true))
+        val history = store.snapshot().histories.single()
+        assertEquals(listOf(history), repo.priorServices("bike", today)[matching.id])
+        assertNull(repo.priorServices("bike", today)["job:future"])
+        apply("link-matching", ChecklistOutcome(selection(listOf(matching)), emptyList(),
+            priorServices = listOf(PriorServiceSelection(matching.id, history.id)), packScoped = true))
+        val cards = repo.historyPacks("bike")
+        assertEquals(setOf(source.id, matching.id), cards.map { it.target?.job }.toSet())
+        assertEquals(1, cards.count { it.items.single().priorService })
+        assertEquals(listOf(history), store.snapshot().histories)
+    }
+
     @Test fun concurrentSameOperationAndChronologicalBackdatedHistoryAreStable() {
         val rows = marks(); val command = finish(rows, rows)
         val executor = Executors.newFixedThreadPool(3)

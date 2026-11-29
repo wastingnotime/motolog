@@ -1,11 +1,13 @@
 package org.wastingnotime.motolog.feature.maintenance
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -19,21 +21,28 @@ import org.wastingnotime.motolog.domain.maintenance.*
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.delay
-import org.wastingnotime.motolog.feature.common.observationText
-import org.wastingnotime.motolog.domain.fuel.FuelProjection
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Offline checklist selection, atomic outcomes and ordinary programmed work. */
 @Composable
-fun MaintenanceScreen(repository: MaintenanceRepository, bikeId: String, readingId: String?, back: () -> Unit) {
+fun MaintenanceScreen(repository: MaintenanceRepository, bikeId: String, readingId: String?, initialScreen: String = "pending",
+    backLabel: String = "Back to parked maintenance", back: () -> Unit) {
     var view by remember { mutableStateOf<MaintenanceView?>(null) }
-    var histories by remember { mutableStateOf<List<MaintenanceHistory>>(emptyList()) }
+    var histories by remember { mutableStateOf<List<CompletedMaintenancePack>?>(null) }
+    var priorServices by remember { mutableStateOf<Map<String, List<MaintenanceHistory>>>(emptyMap()) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var screen by rememberSaveable { mutableStateOf("pending") }
+    var screen by rememberSaveable { mutableStateOf(initialScreen) }
+    var reviewingHistory by rememberSaveable { mutableStateOf(false) }
+    val formState = rememberSaveableStateHolder()
     var chosen by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var expected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var expectedAnchors by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var operationId by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var postponing by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -45,7 +54,14 @@ fun MaintenanceScreen(repository: MaintenanceRepository, bikeId: String, reading
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { action() }
-                screen = "pending"; chosen = arrayListOf(); reload++
+                formState.removeState(operationId)
+                view = null
+                histories = null
+                screen = initialScreen
+                chosen = arrayListOf()
+                postponing = false
+                operationId = UUID.randomUUID().toString()
+                reload++
                 notice = "Saved on this device."
             } catch (e: Exception) {
                 error = if (e is IllegalArgumentException) e.message else "Could not save. Saved records are retained. Retry this same form."
@@ -54,44 +70,81 @@ fun MaintenanceScreen(repository: MaintenanceRepository, bikeId: String, reading
     }
     LaunchedEffect(bikeId, readingId, reload, now / 60_000) {
         try {
-            ownerReading = withContext(Dispatchers.IO) { repository.ownerReading(readingId) }
-            val applied = withContext(Dispatchers.IO) { repository.operationApplied(operationId) }
-            if (applied) { screen = "pending"; chosen = arrayListOf(); notice = "Saved action recovered on this device." }
-            view = withContext(Dispatchers.IO) {
-                repository.refresh(bikeId, readingId, LocalDate.now(), System.currentTimeMillis())
+            if (withContext(Dispatchers.IO) { repository.operationApplied(operationId) }) {
+                formState.removeState(operationId)
+                screen = initialScreen
+                reviewingHistory = false
+                chosen = arrayListOf()
+                postponing = false
+                operationId = UUID.randomUUID().toString()
+                notice = "Saved action recovered on this device."
             }
-        } catch (review: MilestoneReviewRequired) {
-            error = review.message
-            view = withContext(Dispatchers.IO) { repository.existing(bikeId, readingId, LocalDate.now()) }
+            if (initialScreen == "pending") {
+                val today = LocalDate.now()
+                ownerReading = withContext(Dispatchers.IO) { repository.ownerReading(readingId) }
+                val loaded = try {
+                    withContext(Dispatchers.IO) { repository.refresh(bikeId, readingId, today, System.currentTimeMillis()) }
+                } catch (review: MilestoneReviewRequired) {
+                    error = review.message
+                    withContext(Dispatchers.IO) { repository.existing(bikeId, readingId, today) }
+                }
+                priorServices = withContext(Dispatchers.IO) { repository.priorServices(bikeId, today) }
+                view = loaded
+            }
         } catch (_: Exception) { error = "Maintenance unavailable. Saved records are retained; return and try again." }
-        try { histories = withContext(Dispatchers.IO) { repository.completedHistory(bikeId) } }
+        try { histories = withContext(Dispatchers.IO) { repository.historyPacks(bikeId) } }
         catch (_: Exception) { error = "History unavailable. Saved records are retained; return and try again." }
     }
     fun open(next: String) {
         expected = ArrayList(view?.pending.orEmpty().filter { it.occurrence.id in chosen }
             .map { "${it.occurrence.revision}:${it.occurrence.id}" })
         expectedAnchors = ArrayList(view?.rules.orEmpty().map { "${it.anchorRevision}:${it.item.baseline.id}" })
+        formState.removeState(operationId)
         operationId = UUID.randomUUID().toString(); screen = next; error = null; notice = null
     }
     fun expectedRevision(id: String, values: List<String>): Int = values.single {
         it.substringAfter(':') == id }.substringBefore(':').toInt()
+    val goBack: () -> Unit = {
+        if (!busy) {
+            if (reviewingHistory) reviewingHistory = false
+            else if (screen == initialScreen) back() else { screen = initialScreen; error = null }
+        }
+    }
+    BackHandler(enabled = screen != initialScreen || reviewingHistory || busy, onBack = goBack)
+    val scroll = rememberScrollState()
+    LaunchedEffect(screen, reviewingHistory) { scroll.scrollTo(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(enabled = !busy, onClick = {
-                    if (screen == "pending") back() else { screen = "pending"; error = null }
-                }) { Text(if (screen == "pending") "Back to checklist" else "Back to pending work") }
-                Text("Maintenance due and pending", style = MaterialTheme.typography.headlineSmall)
-                Text("Owner odometer evidence")
-                ownerReading?.let { reading ->
-                    val age = reading.observed?.let { now - it.epochMillis }
-                    Text("${reading.kilometers} km · ${reading.observed?.let(::observationText) ?: "Observation time unknown"}\nAge: ${age?.let { "${it / 60_000} minutes" } ?: "unknown"} · ${if (age != null && age in 0..FuelProjection.FRESH_MILLIS) "fresh" else "current mileage unknown"}")
-                } ?: Text("Current mileage unknown · no confirmed owner reading")
-                Text("Readings older than 24 hours show historical evidence. Reached targets remain actionable; older below-target readings cannot show current not-due. GPS is never used as the owner odometer.")
+                TextButton(enabled = !busy, onClick = goBack) { Text(when {
+                    reviewingHistory -> "Back to pack review"
+                    screen == initialScreen -> backLabel
+                    initialScreen == "history" -> "Back to maintenance history"
+                    else -> "Back to pending work"
+                }) }
                 error?.takeIf { screen != "corrective" }?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("maintenance-error")) }
                 notice?.let { Text(it) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (reviewingHistory || screen == "history") {
+                    Text("Maintenance history", style = MaterialTheme.typography.headlineSmall)
+                    if (!reviewingHistory) Button(enabled = !busy, onClick = { open("corrective") }) { Text("New corrective service") }
+                    histories?.let { HistoryPacks(it) } ?: Text("Opening completed history…")
+                    return@Column
+                }
+                if (screen == "corrective") {
+                    CorrectiveForm(busy, error) { details ->
+                        command { repository.recordCorrective(operationId, bikeId, details, LocalDate.now(), System.currentTimeMillis()) }
+                    }
+                    return@Column
+                }
+                Text("Maintenance pending", style = MaterialTheme.typography.headlineSmall)
+                Text("Owner odometer", style = MaterialTheme.typography.titleMedium)
+                val reading = ownerReading
+                if (reading?.kilometers == null) Text("No odometer reading available")
+                else Text("${reading.kilometers} km · ${reading.observed?.let {
+                    Instant.ofEpochMilli(it.epochMillis).atZone(ZoneId.of(it.zoneId)).toLocalDate().format(maintenanceDateFormat)
+                } ?: "Date unknown"}")
                 val saved = view
                 if (saved == null && error == null) Text("Evaluating local records…")
                 saved?.let { model ->
@@ -107,14 +160,12 @@ fun MaintenanceScreen(repository: MaintenanceRepository, bikeId: String, reading
                                 }
                             }
                         }
-                        "corrective" -> CorrectiveForm(busy, error) { details ->
-                            command { repository.recordCorrective(operationId, bikeId, details, LocalDate.now(), System.currentTimeMillis()) }
-                        }
-                        "outcome" -> {
-                            val rows = model.pending.filter { it.occurrence.id in chosen }.map { it.occurrence }
-                            if (rows.size != chosen.size) Text("Selection changed. Return to pending work and review history before selecting again.")
-                            else OutcomeForm(rows, model, busy) { all, done, details, target, reason, dropped, anchors, reconciled ->
-                                val selected = all.map { ObligationSelection(it.id, expectedRevision(it.id, expected)) }
+                        "outcome" -> formState.SaveableStateProvider(operationId) {
+                            val rows = chosen.mapNotNull { id -> model.pending.find { it.occurrence.id == id }?.occurrence }
+                            if (rows.size != chosen.size || rows.any { "${it.revision}:${it.id}" !in expected }) Text("Selection changed. Return to pending work and review history before selecting again.")
+                            else OutcomeForm(rows, model, busy, postponing, priorServices,
+                                openHistory = { reviewingHistory = true }) { done, details, target, reason, dropped, anchors, reconciled, prior ->
+                                val selected = rows.map { ObligationSelection(it.id, expectedRevision(it.id, expected)) }
                                 val groups = done.groupBy { row -> Pair(row.rule, model.pending.single { it.occurrence.id == row.id }.groupId) }
                                 // Capture intent on the UI thread. All reads and the enclosing write run off it.
                                 command {
@@ -122,84 +173,84 @@ fun MaintenanceScreen(repository: MaintenanceRepository, bikeId: String, reading
                                         PerformedAction(actionRows.map { it.id }, requireNotNull(details),
                                             key.second.takeIf { it in anchors }?.let { id -> AnchorChoice(id, expectedRevision(id, expectedAnchors), reconciled) })
                                     }
-                                    repository.applyOutcome(operationId, ChecklistOutcome(selected, actions, target, reason, dropped),
+                                    repository.applyOutcome(operationId, ChecklistOutcome(selected, actions, target, reason, dropped, prior.map { (id, history) ->
+                                        val group = model.pending.single { it.occurrence.id == id }.groupId
+                                        PriorServiceSelection(id, history.id, expectedAnchors.find { it.substringAfter(':') == group }
+                                            ?.substringBefore(':')?.toInt(), reconciled)
+                                    }, packScoped = true),
                                         readingId, LocalDate.now(), System.currentTimeMillis())
                                 }
                             }
                         }
-                        "history" -> {
-                            Text("Completed maintenance history", style = MaterialTheme.typography.titleLarge)
-                            Text("Read-only · newest performed date first · unknown dates last")
-                            if (histories.isEmpty()) Text("No performed work recorded.")
-                            histories.forEach { row ->
-                                Card(Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(16.dp)) {
-                                        Text("${row.performedDate ?: "Date unknown"} · ${row.rule.action} ${row.rule.component}")
-                                        Text("Kind: ${row.kind} · Service zone: ${row.performedZone ?: "unknown"}")
-                                        Text("Issue / description: ${row.description}")
-                                        Text("${row.performedWork}\nOwner odometer: ${row.odometerKm ?: "unknown"} km\nEvidence: ${row.anchorEvidence ?: "unknown"}")
-                                        Text("Original: ${row.originalKm ?: "unknown"} km / ${row.originalDate ?: "unknown"}\nEffective: ${row.effectiveKm ?: "unknown"} km / ${row.effectiveDate ?: "unknown"}")
-                                        Text("Cost BRL: ${row.costBrl?.let { java.math.BigDecimal(it).setScale(2).toPlainString() } ?: "unknown"}")
-                                        Text("Location: ${row.location ?: "unknown"}")
-                                        Text("Replacements: ${row.replacements ?: "unknown"}")
-                                        Text("Source: ${row.rule.sourceKind} · ${row.rule.sourceIdentity ?: "Owner"} · ${row.rule.locator.orEmpty()} · baseline ${row.rule.baselineRevision ?: "unknown"} / override ${row.rule.overrideRevision ?: "none"}")
-                                    }
-                                }
-                            }
-                        }
                         else -> {
-                            Button(enabled = !busy, onClick = { open("corrective") }) { Text("New corrective service") }
                             Button(enabled = !busy, onClick = { open("create") }) { Text("New programmed job") }
-                            TextButton(onClick = { open("history") }) { Text("Completed maintenance history") }
-                            Text("Select targets to form a checklist. Only explicitly selected targets can be completed or postponed.")
-                            Button(enabled = chosen.isNotEmpty() && !busy, onClick = { open("outcome") }) { Text("Record selected checklist (${chosen.size})") }
+                            MaintenancePacks(model.pending, busy, review = { work, postpone ->
+                                chosen = ArrayList(work.map { it.occurrence.id })
+                                postponing = postpone
+                                open("outcome")
+                            }, schedule = { id ->
+                                chosen = arrayListOf(id); open("schedule")
+                            })
                             Text(model.coverage, modifier = Modifier.testTag("due-coverage"))
-                            Text("Earlier service history remains unknown unless explicitly recorded. A reached target does not prove a missed service.")
-                            model.rules.forEach { rule ->
-                                Card(Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("${rule.item.label} · ${rule.item.effective.action} ${rule.item.effective.component}", style = MaterialTheme.typography.titleMedium)
-                                        Text("Current rule: ${label(rule.evaluation)}")
-                                        if (rule.anchorHistoryId == null) Text("Qualifying prior completion: unknown")
-                                        if (rule.support == RuleSupport.OIL && rule.evaluation.calendar == BranchStatus.UNKNOWN)
-                                            Text("Oil calendar status unknown; mileage is evaluated independently.")
-                                        if (readingId == null && rule.support in listOf(RuleSupport.OIL, RuleSupport.OIL_FILTER))
-                                            Text("1,000 km first target · informational, unadopted until the first confirmed owner reading.")
-                                        rule.item.effective.coverageNote?.let { Text(it) }
-                                        var sourceDetails by remember(rule.item.baseline.id) { mutableStateOf(false) }
-                                        Text("Source: ${rule.item.label} · ${rule.item.effective.locator ?: "Owner"}")
-                                        TextButton(onClick = { sourceDetails = !sourceDetails }) { Text("Source details") }
-                                        if (sourceDetails) Text(rule.item.source, style = MaterialTheme.typography.bodySmall)
-                                        if (rule.pending.isEmpty()) Text("No adopted pending targets. Missing anchors and review needs remain visible above.")
-                                        rule.pending.forEach { work ->
-                                            MaintenanceChoice("Select ${work.occurrence.rule.component} target ${work.occurrence.originalKm ?: work.occurrence.originalDate ?: "unscheduled"}", work.occurrence.id in chosen, busy) {
-                                                chosen = ArrayList(if (it) chosen + work.occurrence.id else chosen - work.occurrence.id)
-                                            }
-                                            PendingTarget(work)
-                                        }
-                                    }
-                                }
+                            var showRules by rememberSaveable { mutableStateOf(false) }
+                            TextButton(onClick = { showRules = !showRules }) {
+                                Text(if (showRules) "Hide coverage and rule details" else "Coverage and rule details")
                             }
-                            val grouped = model.rules.map { it.item.baseline.id }.toSet()
-                            model.pending.filter { it.groupId !in grouped }.groupBy { it.groupId }.forEach { (_, work) ->
-                                Card(Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("${work.first().occurrence.kind} · ${work.first().occurrence.rule.component}")
-                                        work.forEach { pending ->
-                                            MaintenanceChoice("Select ${pending.occurrence.rule.component}", pending.occurrence.id in chosen, busy) {
-                                                chosen = ArrayList(if (it) chosen + pending.occurrence.id else chosen - pending.occurrence.id)
-                                            }
-                                            PendingTarget(pending)
-                                            val row = pending.occurrence
-                                            if (row.kind == MaintenanceKind.PROGRAMMED && row.effectiveKm == null && row.effectiveDate == null)
-                                                TextButton(onClick = { chosen = arrayListOf(row.id); open("schedule") }) { Text("Schedule ${row.rule.component}") }
-                                        }
-                                    }
-                                }
+                            if (showRules) model.rules.forEach { rule ->
+                                Text("${rule.item.label} · ${rule.item.effective.action} ${rule.item.effective.component}",
+                                    style = MaterialTheme.typography.titleMedium)
+                                Text(label(rule.evaluation))
+                                if (rule.anchorHistoryId == null) Text("Qualifying prior completion: unknown")
+                                if (rule.support == RuleSupport.OIL && rule.evaluation.calendar == BranchStatus.UNKNOWN)
+                                    Text("Oil calendar status unknown; mileage is evaluated independently.")
+                                if (readingId == null && rule.support in listOf(RuleSupport.OIL, RuleSupport.OIL_FILTER))
+                                    Text("1,000 km first target · informational, unadopted until the first confirmed owner reading.")
+                                rule.item.effective.coverageNote?.let { Text(it) }
+                                Text(rule.item.source, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+private val maintenanceDateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+@Composable
+private fun MaintenancePacks(pending: List<PendingWork>, busy: Boolean,
+    review: (List<PendingWork>, Boolean) -> Unit, schedule: (String) -> Unit) {
+    if (pending.isEmpty()) Text("No pending maintenance.")
+    val packs = pending.groupBy { it.pack }.entries.sortedWith(compareBy<Map.Entry<MaintenancePackTarget, List<PendingWork>>> {
+        if (it.value.any { work -> work.effective.status == DueStatus.DUE }) 0 else 1
+    }.thenBy { it.key.km ?: Long.MAX_VALUE }.thenBy { it.key.date ?: "" }.thenBy { it.key.job ?: "" })
+    packs.forEach { (target, work) ->
+        Card(Modifier.fillMaxWidth().testTag("pending-pack-${target.title}")) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (target.job == null) target.title else "Programmed · ${target.title}",
+                    style = MaterialTheme.typography.titleMedium)
+                val statuses = work.groupingBy { label(it.effective) }.eachCount()
+                Text(if (statuses.size == 1) statuses.keys.single()
+                    else statuses.entries.joinToString(" · ") { (status, count) -> "$count $status" })
+                work.forEach { pendingWork ->
+                    val row = pendingWork.occurrence
+                    key(row.id) {
+                        Text("${row.rule.action} ${row.rule.component}")
+                        if (statuses.size > 1) Text(label(pendingWork.effective))
+                        if (pendingWork.priorAnchorNeedsReconciliation)
+                            Text("Prior completion anchor · reconciliation required")
+                        var details by rememberSaveable { mutableStateOf(false) }
+                        TextButton(onClick = { details = !details }) {
+                            Text(if (details) "Hide details for ${row.rule.component}" else "Details for ${row.rule.component}")
+                        }
+                        if (details) PendingTarget(pendingWork)
+                        if (row.kind == MaintenanceKind.PROGRAMMED && row.effectiveKm == null && row.effectiveDate == null)
+                            TextButton(enabled = !busy, onClick = { schedule(row.id) }) { Text("Schedule ${row.rule.component}") }
+                    }
+                }
+                Button(enabled = !busy, onClick = { review(work, false) }) { Text("Review pack") }
+                TextButton(enabled = !busy, onClick = { review(work, true) }) { Text("Postpone pack") }
             }
         }
     }
@@ -227,3 +278,43 @@ private fun label(result: DueResult): String = when (result.status) {
     DueStatus.MANUAL_REVIEW -> "Manual review required"
     DueStatus.UNSCHEDULED -> "Open — unscheduled"
 } + if (result.manualReview && result.status == DueStatus.DUE) " · condition/event review still required" else ""
+
+@Composable
+private fun HistoryPacks(packs: List<CompletedMaintenancePack>) {
+    if (packs.isEmpty()) Text("No performed work recorded.")
+    packs.forEach { pack ->
+        key(pack.target ?: pack.items.first().history.id) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pack.target?.let { target ->
+                        Text(if (target.job == null) target.title else "Programmed · ${target.title}",
+                            style = MaterialTheme.typography.titleMedium)
+                    }
+                    pack.items.forEach { item ->
+                        val row = item.history
+                        key(row.id, item.occurrenceId) {
+                            var expanded by rememberSaveable { mutableStateOf(false) }
+                            Text("${row.rule.action} ${row.rule.component} · ${row.performedDate ?: "Date unknown"}")
+                            if (item.priorService) Text("Covered by earlier service", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "Hide details for ${row.rule.component}" else "Details for ${row.rule.component}")
+                            }
+                            if (expanded) {
+                                Text("Kind: ${row.kind} · Service zone: ${row.performedZone ?: "unknown"}")
+                                Text("Issue / description: ${row.description}")
+                                Text("${row.performedWork}\nOwner odometer: ${row.odometerKm ?: "unknown"} km\nEvidence: ${row.anchorEvidence ?: "unknown"}")
+                                Text("Original: ${item.originalKm ?: "unknown"} km / ${item.originalDate ?: "unknown"}")
+                                if (pack.target == null)
+                                    Text("Effective: ${row.effectiveKm ?: "unknown"} km / ${row.effectiveDate ?: "unknown"}")
+                                Text("Cost BRL: ${row.costBrl?.let { java.math.BigDecimal(it).setScale(2).toPlainString() } ?: "unknown"}")
+                                Text("Location: ${row.location ?: "unknown"}")
+                                Text("Replacements: ${row.replacements ?: "unknown"}")
+                                Text("Source: ${row.rule.sourceKind} · ${row.rule.sourceIdentity ?: "Owner"} · ${row.rule.locator.orEmpty()} · baseline ${row.rule.baselineRevision ?: "unknown"} / override ${row.rule.overrideRevision ?: "none"}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

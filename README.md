@@ -68,15 +68,15 @@ for transaction/retry, precision, time, provenance and restart checks. See
 admission, missing coverage, Custom edits and owner-reviewed local setup.
 The [maintenance due model](docs/product/maintenance-due.md) implements supported
 intervals, fixed oil/filter grids, independent oil calendar status and persistent
-pending work. Open **Maintenance due and pending** from the checklist. Select a checklist there
-to record full completion, full postponement or atomic
-partial completion with linked remaining work. Create/schedule ordinary programmed
-jobs there with date/km/both targets or explicitly unscheduled, and review read-only
-completed history. **New corrective service** records performed date/zone, issue,
-work, optional owner odometer, cost, location and replacements without completing
-pending checklist work. Completed history combines all maintenance kinds and shows
-missing values explicitly. **Refuel and owner odometer** opens both reviewed fuel
-entry modes, read-only fuel history and timestamped owner readings. The
+pending work. Open **Maintenance pending** from **Parked maintenance**
+or the dashboard. Review one pack to record newly performed items, select qualifying
+prior service, or explicitly postpone work. Create and schedule programmed jobs
+there with date/km/both targets or explicitly unscheduled.
+Open **Maintenance history** from **Parked maintenance** to review completed packs
+and add corrective service with a performed date, zone, issue, work and optional
+owner odometer, cost, location and replacements. **Refuel and owner odometer**
+opens both reviewed fuel entry modes, read-only fuel history and timestamped
+owner readings. The
 [fuel model](docs/product/fuel.md) preserves exact entered operands and shows
 kilometers since refuel only with fresh, chronologically suitable owner evidence.
 **Manual ride recording** opens large Start/Stop controls, explicit interruption

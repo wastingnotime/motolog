@@ -42,7 +42,7 @@ class RideRepositoryTest {
         assertNull(rides.status().first)
         assertNotNull(rides.automatic())
         assertEquals(RideState.ENDED, db.dao().ride("old")!!.state)
-        assertEquals(listOf("2026-01-01"), rides.dailyHistory("bike"))
+        assertEquals(listOf("2026-01-01"), rides.dailyHistory("bike").map { it.date })
     }
 
     @Test fun dailyHistoryCombinesIntervalsRecoveryAndMidnightWithoutBridgingGaps() {
@@ -54,7 +54,7 @@ class RideRepositoryTest {
         rides.interrupt("PROCESS_RESTART", at(3_500))
         val before = rides.dailySummary("bike", "2026-01-01")
         assertEquals(2_000L, before.millis)
-        assertEquals(listOf("2026-01-01"), rides.dailyHistory("bike"))
+        assertEquals(listOf("2026-01-01"), rides.dailyHistory("bike").map { it.date })
         val recovered = rides.start("recover", "bike", at(4_000), "new-epoch")
         assertEquals(RideState.ENDED, db.dao().ride("evening")!!.state)
         assertEquals(at(3_000), db.dao().ride("evening")!!.ended)
@@ -62,7 +62,7 @@ class RideRepositoryTest {
         rides.accept("e", fix(4_000).copy(clockEpoch = "new-epoch"))
         rides.accept("f", fix(6_000).copy(clockEpoch = "new-epoch"))
         rides.stop(recovered.id, at(6_000))
-        assertEquals(listOf("2026-01-02", "2026-01-01"), rides.dailyHistory("bike"))
+        assertEquals(listOf("2026-01-02", "2026-01-01"), rides.dailyHistory("bike").map { it.date })
         assertEquals(3_000L, rides.dailySummary("bike", "2026-01-01").millis)
         assertEquals(1_000L, rides.dailySummary("bike", "2026-01-02").millis)
         assertEquals(0L, rides.dailySummary("bike", "2026-01-03").millis)

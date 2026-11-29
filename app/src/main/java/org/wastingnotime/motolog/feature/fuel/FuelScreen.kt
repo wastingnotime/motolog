@@ -1,6 +1,9 @@
 package org.wastingnotime.motolog.feature.fuel
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
@@ -24,13 +27,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.wastingnotime.motolog.data.repository.*
 import org.wastingnotime.motolog.domain.fuel.*
 import org.wastingnotime.motolog.domain.model.*
-import java.time.Instant
 import java.util.UUID
 import org.wastingnotime.motolog.feature.common.rememberRiderPreferences
 import org.wastingnotime.motolog.feature.common.ObservationInput
@@ -38,19 +39,15 @@ import org.wastingnotime.motolog.feature.common.observationText
 import org.wastingnotime.motolog.domain.ride.observationAt
 
 @Composable
-fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String = "home", quick: Boolean = false, onSaved: (() -> Unit)? = null, back: () -> Unit) {
+fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String = "home", quick: Boolean = false, onSaved: (() -> Unit)? = null, backLabel: String = "Back to dashboard", back: () -> Unit) {
     var saved by remember { mutableStateOf<WriteBatch?>(null) }
     var screen by rememberSaveable { mutableStateOf(initialScreen) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val standalone = initialScreen != "home"
     val scope = rememberCoroutineScope()
     val preferences = rememberRiderPreferences()
-    LaunchedEffect(Unit) {
-        while (true) { now = System.currentTimeMillis(); delay(1_000) }
-    }
-    LaunchedEffect(reload) {
+    LaunchedEffect(repository, bikeId) {
         try { saved = withContext(Dispatchers.IO) { repository.snapshot() } }
         catch (_: Exception) { error = "Local records unavailable. Return and reload to try again." }
     }
@@ -61,73 +58,39 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
             try {
                 withContext(Dispatchers.IO) { command() }
                 saved = withContext(Dispatchers.IO) { repository.snapshot() }
-                now = System.currentTimeMillis()
-                if (quick) (onSaved ?: back)() else screen = "home"
+                if (standalone) (onSaved ?: back)() else screen = "home"
             } catch (e: Exception) {
                 error = if (e is IllegalArgumentException) e.message ?: "Review entered values."
                     else "Could not confirm save. Retry the same entry; its operation ID prevents duplicate records."
             } finally { busy = false }
         }
     }
+    val goBack: () -> Unit = {
+        if (!busy) {
+            if (standalone || screen == "home") back() else { screen = "home"; error = null }
+        }
+    }
+    BackHandler(enabled = busy || screen != "home" && !standalone, onBack = goBack)
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+            if (screen == "home") FuelHistory(saved, bikeId, error, backLabel, goBack) {
+                screen = "refuel"; error = null
+            }
+            else Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Spacer(Modifier.height(8.dp))
-                Text(if (quick) "Refuel" else "Fuel and owner odometer", style = MaterialTheme.typography.headlineSmall)
-                TextButton(enabled = !busy, onClick = {
-                    if (quick || screen == "home") back() else { screen = "home"; error = null }
-                }) { Text(if (quick || screen == "home") "Back to dashboard" else "Back to fuel") }
+                if (quick) Text("Refuel", style = MaterialTheme.typography.headlineSmall)
+                TextButton(enabled = !busy, onClick = goBack) {
+                    Text(if (standalone) backLabel else "Back to fuel")
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("fuel-error")) }
-                if (saved == null) Text("Opening local records…")
-                else when (screen) {
+                if (saved == null && error == null) Text("Opening local records…")
+                if (saved != null) when (screen) {
                     "refuel" -> EntryForm(true, busy, preferences.fuelMode, !quick, saved!!.readings.filter { it.bikeId == bikeId && it.certainty == Certainty.CONFIRMED }.maxByOrNull { it.observed!!.epochMillis }?.kilometers, quickReview = quick) { id, mode, total, quantity, km, observed ->
                         save { repository.refuel(RefuelCommand(id, bikeId, mode, total, quantity, km, observed), System.currentTimeMillis()) }
                     }
                     "reading" -> EntryForm(false, busy) { id, _, _, _, km, observed ->
                         save { repository.updateOdometer(ReadingCommand(id, bikeId, km, observed), System.currentTimeMillis()) }
-                    }
-                    "history" -> {
-                        Text("Refuel history · read only", style = MaterialTheme.typography.titleLarge)
-                        val entries = saved!!.fuels.filter { it.bikeId == bikeId }
-                            .sortedWith(compareByDescending<org.wastingnotime.motolog.data.local.FuelEvent> { it.observed.epochMillis }.thenByDescending { it.id })
-                        if (entries.isEmpty()) Text("No refuel recorded.")
-                        entries.forEach { entry ->
-                            val reading = saved!!.readings.find { it.id == entry.readingId && it.bikeId == bikeId }
-                            val values = runCatching { FuelValues.parse(entry.mode, entry.totalBrl, entry.enteredQuantity) }.getOrNull()
-                            Card(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Refueled: ${observationText(entry.observed)}")
-                                    Text("Recorded odometer: ${reading?.kilometers?.let { "$it km" } ?: "unavailable"}")
-                                    Text("Reading: ${reading?.certainty ?: "unknown"} · ${reading?.source ?: "unknown"}")
-                                    Text("Total paid: BRL ${values?.totalDisplay ?: entry.totalBrl}")
-                                    Text("Liters: ${values?.litersDisplay ?: "unavailable"} L")
-                                    Text("Price per liter: BRL ${values?.unitPriceDisplay ?: "unavailable"}/L")
-                                    Text("Entered mode: ${if (entry.mode == FuelMode.LITERS) "Liters + total paid" else "Total paid + price per liter"}")
-                                    Text("Exact entered total paid: BRL ${entry.totalBrl}\nExact entered ${if (entry.mode == FuelMode.LITERS) "liters" else "price per liter BRL"}: ${entry.enteredQuantity}")
-                                    Text("Derived ${if (entry.mode == FuelMode.LITERS) "price per liter" else "liters"}: ${values?.let { if (entry.mode == FuelMode.LITERS) it.unitPrice else it.liters } ?: "unavailable"}\nDivision: scale 12, HALF_UP; display: 3 decimal places.")
-                                    Text("Recorded at: ${org.wastingnotime.motolog.feature.common.localTimestampText(entry.recordedAt)}")
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        val status = FuelProjection.evaluate(bikeId, saved!!.fuels, saved!!.readings, now)
-                        Text(status.kilometersSince?.let { "Kilometers since refuel: $it km" }
-                            ?: "Kilometers since refuel: unavailable. ${status.unavailable!!.message}",
-                            modifier = Modifier.testTag("fuel-distance"))
-                        Text("Last refuel odometer: ${status.refuelReading?.kilometers?.let { "$it km" } ?: "unavailable"}")
-                        status.latestRefuel?.let { Text("Last refuel: ${observationText(it.observed)}") }
-                        status.current?.let { reading ->
-                            Text("Latest confirmed owner reading: ${reading.kilometers} km\nObserved: ${observationText(reading.observed!!)}\nAge: ${status.currentAgeMillis!! / 60_000} minutes · ${if (status.currentAgeMillis!! in 0..FuelProjection.FRESH_MILLIS) "fresh" else "not current"}")
-                        } ?: Text("Current owner reading: unavailable.")
-                        Text("Use while safely stopped. GPS never supplies the motorcycle odometer.")
-                        Button(enabled = !busy, onClick = { screen = "refuel"; error = null },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("New refuel") }
-                        OutlinedButton(enabled = !busy, onClick = { screen = "reading"; error = null },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("Update odometer") }
-                        TextButton(onClick = { screen = "history" }) { Text("Refuel history") }
-                        TextButton(onClick = { reload++ }) { Text("Reload fuel records") }
                     }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -136,6 +99,60 @@ fun FuelScreen(repository: FuelRepository, bikeId: String, initialScreen: String
         }
     }
 }
+
+@Composable
+private fun FuelHistory(snapshot: WriteBatch?, bikeId: String, error: String?, backLabel: String, back: () -> Unit, refuel: () -> Unit) {
+    val readings = remember(snapshot, bikeId) { snapshot?.readings.orEmpty().filter { it.bikeId == bikeId }.associateBy { it.id } }
+    val entries = remember(snapshot, bikeId) {
+        snapshot?.fuels.orEmpty().filter { it.bikeId == bikeId }
+            .sortedWith(compareByDescending<org.wastingnotime.motolog.data.local.FuelEvent> { it.observed.epochMillis }.thenByDescending { it.id })
+    }
+    val reading = remember(readings) {
+        readings.values.filter { it.certainty == Certainty.CONFIRMED && it.kilometers != null && it.observed != null }
+            .maxWithOrNull(compareBy<org.wastingnotime.motolog.data.local.OdometerReading> { it.observed!!.epochMillis }.thenBy { it.id })
+    }
+    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().testTag("fuel-history"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            TextButton(onClick = back) { Text(backLabel) }
+            Text("Fuel history", style = MaterialTheme.typography.headlineSmall)
+        }
+        if (error != null) item { Text(error, color = MaterialTheme.colorScheme.error) }
+        if (snapshot == null) {
+            if (error == null) item { Text("Opening local records…") }
+        } else {
+            item {
+                Text("Owner odometer", style = MaterialTheme.typography.titleMedium)
+                if (reading == null) Text("No odometer reading yet")
+                else {
+                    Text("${reading.kilometers} km", style = MaterialTheme.typography.headlineMedium)
+                    Text(java.time.Instant.ofEpochMilli(reading.observed!!.epochMillis).atZone(java.time.ZoneId.systemDefault())
+                        .toLocalDate().format(fuelDateFormat))
+                }
+            }
+            item { Text("Refuel history", style = MaterialTheme.typography.titleLarge) }
+            if (entries.isEmpty()) item { Text("No refuel recorded.") }
+            items(entries, key = { it.id }) { entry ->
+                val values = runCatching { FuelValues.parse(entry.mode, entry.totalBrl, entry.enteredQuantity) }.getOrNull()
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(observationText(entry.observed), style = MaterialTheme.typography.titleMedium)
+                        Text("Recorded odometer: ${readings[entry.readingId]?.kilometers?.let { "$it km" } ?: "Unavailable"}")
+                        Text("Total paid: BRL ${values?.totalDisplay ?: entry.totalBrl}")
+                        Text("Liters: ${values?.litersDisplay?.let { "$it L" } ?: "Unavailable"}")
+                        Text("Price per liter: ${values?.unitPriceDisplay?.let { "BRL $it/L" } ?: "Unavailable"}")
+                    }
+                }
+            }
+            item {
+                Button(onClick = refuel, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text("New refuel") }
+            }
+        }
+    }
+}
+
+private val fuelDateFormat = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
 
 @Composable
 private fun Field(label: String, value: String, busy: Boolean, done: () -> Unit, change: (String) -> Unit) {

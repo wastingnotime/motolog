@@ -12,7 +12,12 @@ data class ChecklistOutcome(
     val remainingTarget: WorkTarget? = null,
     val reason: String = "",
     val confirmDroppedThreshold: Boolean = false,
+    val priorServices: List<PriorServiceSelection> = emptyList(),
+    val packScoped: Boolean = false,
 )
+data class PriorServiceSelection(val obligationId: String, val historyId: String, val anchorRevision: Int? = null,
+    val orderReconciled: Boolean = false)
+
 data class WorkTarget(val km: Long? = null, val date: String? = null) {
     internal fun fields(): List<Any?> = listOf(km, date)
     fun validate() {
@@ -98,20 +103,32 @@ internal class MaintenanceCommands(private val db: MotoLogDatabase) {
     fun outcome(operationId: String, command: ChecklistOutcome, readingId: String?, today: LocalDate, now: Long): Boolean {
         val selections = command.selected.sortedBy { it.id }
         val performed = command.performed.sortedBy { it.obligationIds.sorted().joinToString("\u0000") }
+        val prior = command.priorServices.sortedBy { it.obligationId }
         val fields = listOf("checklist-outcome", selections.map { listOf(it.id, it.revision) },
             performed.map { listOf(it.obligationIds.sorted(), it.details.fields(), it.anchorChoice?.let { anchor ->
                 listOf(anchor.baselineId, anchor.expectedRevision, anchor.orderReconciled) }) },
-            command.remainingTarget?.fields(), command.reason, command.confirmDroppedThreshold, readingId)
+            command.remainingTarget?.fields(), command.reason, command.confirmDroppedThreshold, readingId) +
+            if (prior.isEmpty() && !command.packScoped) emptyList() else listOf(
+                prior.map { listOf(it.obligationId, it.historyId, it.anchorRevision, it.orderReconciled) }, command.packScoped)
         return store.command(operationId, fields, now) {
             require(selections.isNotEmpty() && selections.map { it.id }.distinct().size == selections.size) { "Choose a nonempty checklist without duplicate items." }
             val snapshot = store.snapshot(includeRideEvidence = false)
             val rows = selections.map { selected(snapshot, it) }
             require(rows.map { it.bikeId }.distinct().size == 1) { "Checklist must belong to one motorcycle." }
-            val performedIds = performed.flatMap { it.obligationIds }
-            require(performedIds.distinct().size == performedIds.size && performedIds.all { id -> rows.any { it.id == id } }) {
-                "Every performed item must belong to the checklist exactly once." }
-            val remaining = rows.filter { it.id !in performedIds }
-            require((command.remainingTarget != null) == remaining.isNotEmpty()) { "Remaining work needs a new target; full completion has no remainder." }
+            if (command.packScoped) {
+                val first = rows.first()
+                val target = due.packTarget(snapshot, first)
+                val outstanding = due.outstanding(snapshot, first.bikeId).filter { due.packTarget(snapshot, it) == target }
+                require(outstanding.map { it.id }.toSet() == rows.map { it.id }.toSet()) {
+                    "Pack changed; reload and review the outstanding work."
+                }
+            }
+            val completedIds = performed.flatMap { it.obligationIds } + prior.map { it.obligationId }
+            require(completedIds.distinct().size == completedIds.size && completedIds.all { id -> rows.any { it.id == id } }) {
+                "Every completed item must belong to the selection exactly once." }
+            val remaining = rows.filter { it.id !in completedIds }
+            require(command.remainingTarget == null || remaining.isNotEmpty()) { "Completed work cannot be postponed." }
+            require(completedIds.isNotEmpty() || command.remainingTarget != null) { "Choose work to complete or postpone." }
             val histories = mutableListOf<MaintenanceHistory>()
             val satisfactions = mutableListOf<ObligationSatisfaction>()
             val anchors = mutableListOf<QualifyingAnchor>()
@@ -149,8 +166,30 @@ internal class MaintenanceCommands(private val db: MotoLogDatabase) {
                 }
                 histories += history
             }
+            prior.forEachIndexed { index, selection ->
+                val row = rows.single { it.id == selection.obligationId }
+                val history = requireNotNull(snapshot.histories.find { it.id == selection.historyId }) {
+                    "Prior service is unavailable. Reload and select again."
+                }
+                due.validatePriorService(snapshot, row, history, today)
+                due.calendarBaseline(snapshot, row)?.let { baseline ->
+                    val current = snapshot.anchors.filter { it.baselineId == baseline }.maxByOrNull { it.revision }
+                    require((current?.revision ?: 0) == selection.anchorRevision) { "Anchor changed; reload" }
+                    val planned = anchors.find { it.baselineId == baseline }
+                    require(planned == null || planned.historyId == history.id) { "Choose one physical completion per anchor." }
+                    if (current?.historyId != history.id) {
+                        due.validateAnchorChoice(snapshot, baseline, history, requireNotNull(selection.anchorRevision), selection.orderReconciled)
+                        if (planned == null) anchors += QualifyingAnchor("reuse-anchor:${operationId.length}:$operationId:$index", baseline,
+                            history.id, selection.anchorRevision + 1, selection.orderReconciled)
+                    }
+                }
+                satisfactions += ObligationSatisfaction(row.id, history.id, row.originalKm, row.originalDate,
+                    row.effectiveKm, row.effectiveDate, row.revision)
+                changes += row.copy(state = OccurrenceState.COMPLETED, revision = row.revision + 1,
+                    changeReason = PRIOR_SERVICE_COMPLETION)
+            }
             val remainders = mutableListOf<MaintenanceOccurrence>()
-            if (remaining.isNotEmpty()) {
+            if (command.remainingTarget != null) {
                 require(command.reason.isNotBlank()) { "Enter a reason for postponement." }
                 val target = requireNotNull(command.remainingTarget)
                 target.validate()
@@ -160,10 +199,10 @@ internal class MaintenanceCommands(private val db: MotoLogDatabase) {
                 remaining.forEach { row ->
                     validatePostponement(row, target, km, today, command.confirmDroppedThreshold)
                     changes += row.copy(state = OccurrenceState.POSTPONED, revision = row.revision + 1,
-                        effectiveKm = if (performed.isEmpty()) target.km else row.effectiveKm,
-                        effectiveDate = if (performed.isEmpty()) target.date else row.effectiveDate,
+                        effectiveKm = if (completedIds.isEmpty()) target.km else row.effectiveKm,
+                        effectiveDate = if (completedIds.isEmpty()) target.date else row.effectiveDate,
                         changeReason = command.reason)
-                    if (performed.isNotEmpty()) remainders += row.copy(
+                    if (completedIds.isNotEmpty()) remainders += row.copy(
                         id = "remainder:${operationId.length}:$operationId:${row.id}", parentId = row.id,
                         effectiveKm = target.km, effectiveDate = target.date, state = OccurrenceState.POSTPONED,
                         revision = 0, changeReason = command.reason)

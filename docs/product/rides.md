@@ -115,8 +115,8 @@ the latest twenty closed gaps are visible; older raw evidence remains local.
 Daily distance and eligible milliseconds are incremented atomically with each
 accepted pair. Average speed divides summed unrounded distance by summed eligible
 time, including measured stops, across rides. Zero time is unavailable; positive
-time with zero distance is zero. Gaps and downtime are excluded. GPS statistics
-are labeled estimates with partial coverage and never update owner odometer rows.
+time with zero distance is zero. Gaps and downtime are excluded. Ride history
+shows partial GPS coverage. GPS statistics never update owner odometer rows.
 
 Each pair uses the first fix's recorded zone until the second fix, where a zone
 change takes effect. Split at actual local midnight, allocating distance by

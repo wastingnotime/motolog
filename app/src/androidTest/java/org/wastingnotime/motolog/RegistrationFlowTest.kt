@@ -36,7 +36,7 @@ class RegistrationFlowTest {
     @Test fun offlineRegistrationUnknownHistoryAndOwnerAddedIntervalAreVisible() {
         start(); waitFor("Register offline"); click("Register offline")
         waitFor("Manual applicability unconfirmed")
-        compose.onNodeWithText("Owner odometer: unknown.", substring = true).assertExists()
+        compose.onNodeWithText("Setup and records").assertDoesNotExist()
         compose.onNodeWithTag("coverage-gaps").assertExists()
         assertTrue(repository.snapshot().baselines.isEmpty())
         click("Add item")
@@ -44,8 +44,10 @@ class RegistrationFlowTest {
         enter("Component / scope", "Synthetic accessory")
         enter("Interval months (optional)", "3")
         click("Save Custom item")
-        waitFor("Custom · Inspect Synthetic accessory")
-        compose.onNodeWithText("Source: Custom · Owner").assertExists()
+        waitFor("Inspect Synthetic accessory")
+        compose.onNodeWithText("Custom").assertExists()
+        click("Source details")
+        compose.onNodeWithText("Source: Owner").assertExists()
         assertEquals(3, repository.snapshot().baselines.single().rule.intervalMonths)
         assertTrue(repository.snapshot().histories.isEmpty())
     }
@@ -56,7 +58,7 @@ class RegistrationFlowTest {
         click("Edit External fuel filter")
         compose.onNodeWithText("Interval km (optional)").performScrollTo().performTextReplacement("12000")
         click("Save Custom item")
-        waitFor("Custom · Replace External fuel filter")
+        waitFor("Replace External fuel filter")
         compose.onNodeWithTag("source-${repository.snapshot().baselines.single { it.rule.component == "External fuel filter" }.id}").performScrollTo().performClick()
         compose.onNodeWithText("Original baseline: Replace External fuel filter", substring = true).assertExists()
         compose.onNodeWithText("Source: Owner override; original source retained", substring = true).assertExists()
@@ -66,7 +68,11 @@ class RegistrationFlowTest {
 
     @Test fun setupPreviewCanCancelAndPendingWorkNeverCreatesPerformedHistory() {
         repository.register("synthetic", null, false, null, System.currentTimeMillis())
-        start(); waitFor("Local setup entry"); click("Local setup entry")
+        compose.setContent { RegistrationScreen(repository, setup = {}) }
+        waitFor("Setup and records")
+        click("Setup and records")
+        compose.onNodeWithText("Owner odometer: unknown.", substring = true).assertExists()
+        click("Local setup entry")
         click("Open programmed work")
         enter("Original source note", "Synthetic pending job")
         enter("Performed / planned action", "Inspect")

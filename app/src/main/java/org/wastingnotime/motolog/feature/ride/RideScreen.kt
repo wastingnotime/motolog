@@ -29,7 +29,7 @@ import java.util.Locale
 import java.util.UUID
 
 @Composable
-fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, configurationOnly: Boolean = false, trackingSettings: (() -> Unit)? = null, back: () -> Unit) {
+fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, configurationOnly: Boolean = false, trackingSettings: (() -> Unit)? = null, backLabel: String = "Back to dashboard", back: () -> Unit) {
     val context = LocalContext.current
     var view by remember { mutableStateOf<RideRepository.View?>(null) }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -128,7 +128,7 @@ fun RideScreen(runtime: RideRuntime, bike: String, embedded: Boolean = false, co
                     saved.cursor?.gap?.let { Text("Open gap: ${saved.cursor.gapReason} · since ${org.wastingnotime.motolog.feature.common.observationText(it)} · rejected ${saved.cursor.rejected}") }
 
                 }
-                if (!embedded) TextButton(onClick = { scope.launch { back() } }) { Text("Back to dashboard") }
+                if (!embedded) TextButton(onClick = { scope.launch { back() } }) { Text(backLabel) }
             }
         }
     }

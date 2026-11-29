@@ -7,7 +7,6 @@ import org.junit.*
 import org.wastingnotime.motolog.data.local.*
 import org.wastingnotime.motolog.data.repository.*
 import org.wastingnotime.motolog.domain.ride.*
-import org.wastingnotime.motolog.feature.common.observationText
 import org.wastingnotime.motolog.feature.ride.RideHistoryScreen
 
 class RideHistoryFlowTest {
@@ -21,9 +20,10 @@ class RideHistoryFlowTest {
         val db = MotoLogDatabase.open(context, name)
         try {
             val repo = RideRepository(db)
-            val now = System.currentTimeMillis() - 100_000
+            val today = java.time.LocalDate.now().minusDays(1)
+            val now = today.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             RegistrationRepository(db).register("bike", null, false, null, now)
-            val emptyStart = observationAt(now - 3_600_000)
+            val emptyStart = observationAt(now - 86_400_000)
             repo.start("empty", "bike", emptyStart, "epoch"); repo.stop("empty", emptyStart)
             val stoppedStart = observationAt(now)
             repo.start("measured", "bike", stoppedStart, "epoch")
@@ -32,10 +32,14 @@ class RideHistoryFlowTest {
                     0.0, 0.0, 5.0, if (i % 2 == 0) 0.0 else 2.0, 1.0))
             }
             repo.stop("measured", observationAt(now + 25_000))
+            for (daysAgo in 2L..20L) db.dao().project(RideDay("bike", today.minusDays(daysAgo).toString(), "UTC"))
             compose.setContent { RideHistoryScreen(repo, "bike") {} }
-            val date = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
-            waitFor("$date · Daily tracking")
-            click("$date · Daily tracking")
+            val formatter = java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US)
+            val date = today.format(formatter)
+            waitFor(date)
+            compose.onNodeWithText("Tracked duration: 24 s").assertExists()
+            compose.onNode(hasText(today.minusDays(1).format(formatter)) and hasText("GPS distance: Unavailable")).assertExists()
+            click(date)
             waitFor("GPS distance: 0.000 km")
             compose.onNodeWithText("Average speed: 0.0 km/h").assertExists()
             compose.onNodeWithText("Eligible duration: 24 seconds").assertExists()
@@ -45,6 +49,13 @@ class RideHistoryFlowTest {
             click("First speed events"); waitFor("Next speed events")
             click("Recording source details")
             compose.onNodeWithText("recorded local-day allocations", substring = true).performScrollTo().assertExists()
+            click("Back to rides")
+            waitFor(date)
+            click("Older rides")
+            waitFor(today.minusDays(20).format(formatter))
+            compose.onNodeWithText(date).assertDoesNotExist()
+            click("Newer rides")
+            waitFor(date)
         } finally { db.close(); context.deleteDatabase(name) }
     }
 }

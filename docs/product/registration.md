@@ -42,6 +42,11 @@ source/locator and original baseline. Owner-added items have an immutable
 owner-source baseline and display **Custom** / **Owner**; subsequent edits follow
 the same revision path. An edit does not rewrite imported performed snapshots.
 
+The checklist shows compact rule cards with schedule, Custom status, editing and
+expandable source details under **Parked maintenance**, which also opens
+**Maintenance pending**. The **Setup and records** section in **Settings**
+contains the local setup actions and notes.
+
 ## Owner-reviewed local setup
 
 The setup screen accepts one local source row at a time. It defaults to an
@@ -61,7 +66,7 @@ the same command is a no-op. No file parser or bulk import format is exported.
   Missing date, odometer and cost remain null. Uncertain service supplies no
   qualifying anchor evidence. An oil mapping never implies filter replacement.
 - Programmed work saves an open occurrence with no invented target, cost or
-  completion. Original notes remain available alongside the checklist.
+  completion. Original notes remain available in Settings.
 
 Matching source notes, service component/date/reading, reading observations and
 open programmed actions generate review candidates. The app never merges them

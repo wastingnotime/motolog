@@ -18,15 +18,17 @@ fun localTimestampText(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault())
 
 fun observationText(value: Observation): String = localTimestampText(value.epochMillis)
 
-fun ownerReadingAgeText(ageMillis: Long?): String = when {
-    ageMillis == null -> "Owner reading unavailable"
-    ageMillis < 0 -> "Check observation time"
-    ageMillis < 5 * 60_000L -> "Owner reading · synced"
-    ageMillis < 10 * 60_000L -> "Owner reading · delay 5 min"
-    ageMillis < 15 * 60_000L -> "Owner reading · delay 10 min"
-    ageMillis < 30 * 60_000L -> "Owner reading · delay 15 min"
-    ageMillis < 60 * 60_000L -> "Owner reading · delay 30 min"
-    else -> "Owner reading · delay 1 h +"
+fun ownerReadingAgeText(ageMillis: Long): String {
+    if (ageMillis < 0) return "Check observation time"
+    val minutes = ageMillis / 60_000
+    if (minutes == 0L) return "Recorded just now"
+    val (count, unit) = when {
+        minutes >= 1_440 -> minutes / 1_440 to "day"
+        minutes >= 60 -> minutes / 60 to "hour"
+        else -> minutes to "minute"
+    }
+    val stale = if (ageMillis > org.wastingnotime.motolog.domain.fuel.FuelProjection.FRESH_MILLIS) " · stale" else ""
+    return "Recorded $count $unit${if (count == 1L) "" else "s"} ago$stale"
 }
 
 /** Null means observed now; the command freezes the instant on review, not on retry. */

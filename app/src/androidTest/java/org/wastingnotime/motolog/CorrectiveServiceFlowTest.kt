@@ -21,10 +21,13 @@ class CorrectiveServiceFlowTest {
             RegistrationRepository(db).register("bike", 2017, false, null, System.currentTimeMillis())
             val repo = MaintenanceRepository(db)
             val restore = StateRestorationTester(compose)
-            restore.setContent { MaintenanceScreen(repo, "bike", null) {} }
+            restore.setContent { MaintenanceScreen(repo, "bike", null, initialScreen = "history") {} }
             compose.waitUntil(10_000) { compose.onAllNodesWithText("New corrective service").fetchSemanticsNodes().isNotEmpty() }
             fun click(text: String) { compose.onNodeWithText(text).performScrollTo().performClick() }
             fun enter(label: String, text: String) { compose.onNodeWithText(label).performScrollTo().performTextReplacement(text) }
+            click("New corrective service")
+            click("Back to maintenance history")
+            compose.onNodeWithText("Maintenance history").assertIsDisplayed()
             click("New corrective service")
             enter("Service date YYYY-MM-DD", "invalid")
             enter("Issue / description", "Synthetic issue")
@@ -45,11 +48,14 @@ class CorrectiveServiceFlowTest {
             compose.onNodeWithText("Synthetic issue").assertExists()
             click("Save corrective service")
             compose.waitUntil(10_000) { compose.onAllNodesWithText("New corrective service").fetchSemanticsNodes().isNotEmpty() }
-            click("Completed maintenance history")
+            compose.onNodeWithText("Maintenance history").assertExists()
+            compose.onNodeWithText("Cost BRL: 0.00").assertDoesNotExist()
+            click("Details for Owner motorcycle")
             listOf("Issue / description: Synthetic issue", "Cost BRL: 0.00", "Location: Synthetic location",
                 "Replacements: Synthetic connector").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
             compose.onNodeWithText("Synthetic repaired wiring\nOwner odometer: 20000 km\nEvidence: unknown").performScrollTo().assertIsDisplayed()
-            compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().let { assertEquals(1, it.size) }
+            click("Hide details for Owner motorcycle")
+            compose.onNodeWithText("Cost BRL: 0.00").assertDoesNotExist()
             assertEquals(1, repo.completedHistory("bike").size)
         } finally { db.close(); context.deleteDatabase("corrective-ui.db") }
     }

@@ -61,7 +61,15 @@ internal fun ProgrammedForm(busy: Boolean, existing: MaintenanceOccurrence?,
 
 @Composable
 internal fun OutcomeForm(rows: List<MaintenanceOccurrence>, model: MaintenanceView, busy: Boolean,
-    save: (List<MaintenanceOccurrence>, List<MaintenanceOccurrence>, PerformedDetails?, WorkTarget?, String, Boolean, List<String>, Boolean) -> Unit) {
+    postponePack: Boolean, candidates: Map<String, List<MaintenanceHistory>>, openHistory: () -> Unit,
+    save: (List<MaintenanceOccurrence>, PerformedDetails?, WorkTarget?, String, Boolean, List<String>, Boolean,
+        Map<String, MaintenanceHistory>) -> Unit) {
+    var priorIds by rememberSaveable {
+        val defaults = rows.map { row -> candidates[row.id]?.firstOrNull()?.id.orEmpty() }
+        mutableStateOf(ArrayList(if (!postponePack && defaults.all { it.isNotEmpty() }) defaults else rows.map { "" }))
+    }
+    var postponeRemaining by rememberSaveable { mutableStateOf(false) }
+    var confirmCovered by rememberSaveable { mutableStateOf(false) }
     var performed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var date by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var km by rememberSaveable { mutableStateOf("") }
@@ -75,16 +83,51 @@ internal fun OutcomeForm(rows: List<MaintenanceOccurrence>, model: MaintenanceVi
     var reason by rememberSaveable { mutableStateOf("") }
     var dropped by rememberSaveable { mutableStateOf(false) }
     var anchors by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var reconciled by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    Text("Record checklist outcome", style = MaterialTheme.typography.headlineSmall)
-    Text("Mark only work actually performed. Unmarked items remain open. All changes save together.")
-    rows.forEach { row ->
-        MaintenanceChoice("Performed: ${row.rule.action} ${row.rule.component} (${row.originalKm?.let { "$it km" } ?: row.originalDate ?: "unscheduled"})",
-            row.id in performed, busy) { checked -> performed = ArrayList(if (checked) performed + row.id else performed - row.id) }
+    val prior = rows.mapIndexedNotNull { index, row ->
+        candidates[row.id]?.find { it.id == priorIds[index] }?.let { row.id to it }
+    }.toMap()
+    val priorChanged = priorIds.count { it.isNotEmpty() } != prior.size
+    val done = rows.filter { !postponePack && it.id in performed && it.id !in prior }
+    val remaining = rows.filter { it !in done && it.id !in prior }
+    val postpone = postponePack || postponeRemaining && remaining.isNotEmpty()
+    val allPreviouslyCovered = prior.size == rows.size
+    val anchorRules = model.rules.filter { rule -> rule.pending.any { it.occurrence in done && it.occurrence.rule == rule.item.effective } }
+    val uncertainNewAnchors = anchorRules.filter { rule ->
+        rule.item.baseline.id in anchors && rule.latestAnchor?.let { previous ->
+            runCatching { LocalDate.parse(date) }.isSuccess && serviceOrderNeedsConfirmation(previous.performedDate, date)
+        } == true
     }
-    val done = rows.filter { it.id in performed }
-    val remaining = rows.filter { it.id !in performed }
+    val uncertainPriorServices = model.pending.filter { pending ->
+        val service = prior[pending.occurrence.id]
+        val previous = model.rules.find { it.item.baseline.id == pending.groupId }?.latestAnchor
+        pending.priorServiceUpdatesAnchor && service != null && previous != null && previous.id != service.id &&
+            serviceOrderNeedsConfirmation(previous.performedDate, service.performedDate)
+    }
+    val needsReconciliation = uncertainNewAnchors.isNotEmpty() || uncertainPriorServices.isNotEmpty()
+    var reconciled by rememberSaveable(uncertainNewAnchors.map { it.latestAnchor?.id }, date,
+        uncertainPriorServices.map { prior[it.occurrence.id]?.id }) { mutableStateOf(false) }
+    Text(if (postponePack) "Postpone pack" else "Review pack outcome", style = MaterialTheme.typography.headlineSmall)
+    Text(model.pending.first { it.occurrence.id == rows.first().id }.pack.title, style = MaterialTheme.typography.titleMedium)
+    rows.forEachIndexed { index, row ->
+        val description = "${row.rule.action} ${row.rule.component} (${row.originalKm?.let { "$it km" } ?: row.originalDate ?: "unscheduled"})"
+        val linked = prior[row.id]
+        if (postponePack || linked != null) Text(description)
+        else MaintenanceChoice("Performed: $description", row.id in performed, busy) { checked ->
+            performed = ArrayList(if (checked) performed + row.id else performed - row.id)
+        }
+        if (!postponePack) candidates[row.id].orEmpty().forEach { history ->
+            val selected = linked?.id == history.id
+            TextButton(enabled = !busy, onClick = {
+                confirmCovered = false
+                priorIds = ArrayList(priorIds).apply { set(index, if (selected) "" else history.id) }
+                if (!selected) performed = ArrayList(performed - row.id)
+            }) {
+                Text("${if (selected) "Selected prior service" else "Use prior service"} · ${history.performedDate ?: "Date unknown"} · ${history.odometerKm ?: "unknown"} km · ${history.performedWork}")
+            }
+        }
+    }
+    if (prior.isNotEmpty()) TextButton(enabled = !busy, onClick = openHistory) { Text("Open maintenance history") }
     if (done.isNotEmpty()) {
         Text("Performed work — ${done.size} selected targets")
         Text("Multiple selected targets for the same action and source snapshot record one physical action. Notes, evidence and optional cost below apply to each performed action.")
@@ -95,17 +138,19 @@ internal fun OutcomeForm(rows: List<MaintenanceOccurrence>, model: MaintenanceVi
         MaintenanceField("Cost BRL per physical action (optional)", cost, busy) { cost = it }
         MaintenanceField("Location (optional)", location, busy) { location = it }
         MaintenanceField("Replacements (optional)", replacements, busy) { replacements = it }
-        model.rules.filter { rule -> done.any { row -> row.rule == rule.item.effective &&
-            model.pending.any { it.occurrence.id == row.id && it.groupId == rule.item.baseline.id } } }.forEach { rule ->
+        anchorRules.forEach { rule ->
             val id = rule.item.baseline.id
             MaintenanceChoice("Use ${rule.item.effective.component} completion as next interval/calendar anchor", id in anchors, busy) {
                 anchors = ArrayList(if (it) anchors + id else anchors - id)
             }
         }
-        if (anchors.isNotEmpty()) MaintenanceChoice("I reconciled physical service order if dates are equal or missing", reconciled, busy) { reconciled = it }
     }
-    if (remaining.isNotEmpty()) {
-        Text(if (done.isEmpty()) "Full postponement — no performed history" else "Partial completion — ${remaining.size} linked outstanding targets")
+    if (needsReconciliation) {
+        MaintenanceChoice("I confirm the selected service happened after the previous service", reconciled, busy) { reconciled = it }
+    }
+    if (!postponePack && remaining.isNotEmpty()) MaintenanceChoice("Postpone remaining items", postponeRemaining, busy) { postponeRemaining = it }
+    if (postpone) {
+        Text(if (done.isEmpty() && prior.isEmpty()) "Full postponement — no performed history" else "Partial completion — ${remaining.size} linked outstanding targets")
         MaintenanceField("New absolute km target (optional)", targetKm, busy) { targetKm = it }
         MaintenanceField("New due date YYYY-MM-DD (optional)", targetDate, busy) { targetDate = it }
         TextButton(enabled = !busy, onClick = { targetDate = LocalDate.now().plusDays(1).toString() }) { Text("Use tomorrow (editable)") }
@@ -116,18 +161,40 @@ internal fun OutcomeForm(rows: List<MaintenanceOccurrence>, model: MaintenanceVi
         MaintenanceField("Postponement reason", reason, busy) { reason = it }
         MaintenanceChoice("I confirm any dropped date/km threshold; only the remaining dimension will trigger this work", dropped, busy) { dropped = it }
     }
+    if (allPreviouslyCovered && confirmCovered) Text("Confirm the selected prior service records above to close this pack.")
+    if (priorChanged) Text("Prior service eligibility changed. Return to pending work and review the pack again.")
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    Button(enabled = !busy, modifier = Modifier.testTag("save-outcome"), onClick = {
+    val summary = listOfNotNull(
+        "${done.size} newly performed".takeIf { done.isNotEmpty() },
+        "${prior.size} covered by prior service".takeIf { prior.isNotEmpty() },
+        remaining.takeIf { it.isNotEmpty() }?.let {
+            when {
+                postpone -> "${it.size} postponed"
+                it.size == 1 -> "1 keeps its target"
+                else -> "${it.size} keep their targets"
+            }
+        }
+    ).joinToString(" · ")
+    Text(summary, style = MaterialTheme.typography.titleSmall)
+    Button(enabled = !busy && !priorChanged && (!needsReconciliation || reconciled) &&
+        (done.isNotEmpty() || prior.isNotEmpty() || postpone), modifier = Modifier.testTag("save-outcome"), onClick = {
+        if (allPreviouslyCovered && !confirmCovered) { confirmCovered = true; return@Button }
         try {
             require(done.isEmpty() || (work.isNotBlank() && evidence.isNotBlank())) { "Describe the performed work and confirmed action evidence." }
-            require(km.isBlank() || km.matches(Regex("[0-9]{1,12}"))) { "Enter whole owner kilometers." }
+            require(done.isEmpty() || km.isBlank() || km.matches(Regex("[0-9]{1,12}"))) { "Enter whole owner kilometers." }
             val details = if (done.isEmpty()) null else PerformedDetails(date, ZoneId.systemDefault().id,
                 km.takeIf { it.isNotBlank() }?.toLong(), work, evidence, costBrl = cost.takeIf { it.isNotBlank() }?.let {
                     org.wastingnotime.motolog.domain.model.DecimalValues.normalize(it, 2, false) },
                 location = location.takeIf { it.isNotBlank() }, replacements = replacements.takeIf { it.isNotBlank() })
-            save(rows, done, details, if (remaining.isEmpty()) null else target(targetKm, targetDate), reason, dropped, anchors, reconciled)
+            save(done, details, if (postpone) target(targetKm, targetDate) else null,
+                if (postpone) reason else "", postpone && dropped, anchors, reconciled, prior)
         } catch (e: IllegalArgumentException) { error = e.message }
-    }) { Text(if (remaining.isEmpty()) "Save full completion" else if (done.isEmpty()) "Save full postponement" else "Save partial completion and remainder") }
+    }) { Text(when {
+        allPreviouslyCovered && confirmCovered -> "Confirm prior service links"
+        allPreviouslyCovered -> "Mark pack already done"
+        postponePack -> "Save full postponement"
+        else -> "Save pack outcome"
+    }) }
 }
 
 @Composable
